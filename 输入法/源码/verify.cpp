@@ -1,0 +1,89 @@
+// Test the actual DLL, without registering it or relaying events from a user's application.
+#include "KaoTip.cpp"
+struct Box:ITfContext,ITfInsertAtSelection {
+    HWND hwnd=nullptr;LONG count=1;
+    ULONG STDMETHODCALLTYPE AddRef()override{return ++count;}
+    ULONG STDMETHODCALLTYPE Release()override{return --count;}
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id,void** result)override{
+        *result=nullptr;
+        if(id==__uuidof(ITfInsertAtSelection))*result=static_cast<ITfInsertAtSelection*>(this);
+        else if(id==IID_IUnknown||id==__uuidof(ITfContext))*result=static_cast<ITfContext*>(this);
+        else return E_NOINTERFACE;
+        AddRef();return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE RequestEditSession(TfClientId,ITfEditSession* e,DWORD,HRESULT* r)override{
+        *r=e->DoEditSession(1);return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE InsertTextAtSelection(TfEditCookie,DWORD flags,const WCHAR* text,LONG len,ITfRange**)override{
+        if(!text||len!=(LONG)wcslen(text)||flags!=0)return E_FAIL;
+        SendMessageW(hwnd,EM_REPLACESEL,TRUE,(LPARAM)text);return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetStatus(TF_STATUS* s)override{*s={};return S_OK;}
+    HRESULT STDMETHODCALLTYPE GetActiveView(ITfContextView** view)override{*view=nullptr;return E_FAIL;}
+    HRESULT STDMETHODCALLTYPE InsertEmbeddedAtSelection(TfEditCookie,DWORD,IDataObject*,ITfRange**)override{return E_NOTIMPL;}
+    HRESULT STDMETHODCALLTYPE InWriteSession(TfClientId,BOOL*)override{return E_NOTIMPL;}
+    HRESULT STDMETHODCALLTYPE GetSelection(TfEditCookie,ULONG,ULONG,TF_SELECTION*,ULONG*)override{return E_NOTIMPL;}
+    HRESULT STDMETHODCALLTYPE SetSelection(TfEditCookie,ULONG,const TF_SELECTION*)override{return E_NOTIMPL;}
+    HRESULT STDMETHODCALLTYPE GetStart(TfEditCookie,ITfRange**)override{return E_NOTIMPL;}
+    HRESULT STDMETHODCALLTYPE GetEnd(TfEditCookie,ITfRange**)override{return E_NOTIMPL;}
+    HRESULT STDMETHODCALLTYPE EnumViews(IEnumTfContextViews**)override{return E_NOTIMPL;}
+    HRESULT STDMETHODCALLTYPE GetProperty(REFGUID,ITfProperty**)override{return E_NOTIMPL;}
+    HRESULT STDMETHODCALLTYPE GetAppProperty(REFGUID,ITfReadOnlyProperty**)override{return E_NOTIMPL;}
+    HRESULT STDMETHODCALLTYPE TrackProperties(const GUID**,ULONG,const GUID**,ULONG,ITfReadOnlyProperty**)override{return E_NOTIMPL;}
+    HRESULT STDMETHODCALLTYPE EnumProperties(IEnumTfProperties**)override{return E_NOTIMPL;}
+    HRESULT STDMETHODCALLTYPE GetDocumentMgr(ITfDocumentMgr**)override{return E_NOTIMPL;}
+    HRESULT STDMETHODCALLTYPE CreateRangeBackup(TfEditCookie,ITfRange*,ITfRangeBackup**)override{return E_NOTIMPL;}
+};
+#define CHECK(x) if(!(x)){printf("FAIL line %d %s\n",__LINE__,#x);return 1;}
+int main(){
+    HMODULE lib=LoadLibraryW(sizeof(void*)==8?L"KaoTip64.dll":L"KaoTip32.dll");
+    CHECK(lib);
+    auto factoryFn=(decltype(&DllGetClassObject))GetProcAddress(lib,"DllGetClassObject");
+    auto unload=(decltype(&DllCanUnloadNow))GetProcAddress(lib,"DllCanUnloadNow");
+    CHECK(factoryFn&&unload&&GetProcAddress(lib,"DllRegisterServer")&&GetProcAddress(lib,"DllUnregisterServer"));
+    IClassFactory* factory=nullptr;
+    CHECK(SUCCEEDED(factoryFn(ClassId,IID_PPV_ARGS(&factory))));
+    ITfKeyEventSink* key=nullptr;
+    CHECK(SUCCEEDED(factory->CreateInstance(nullptr,IID_PPV_ARGS(&key))));
+    factory->Release();
+    Search q;
+    for(auto row:table){
+        q.reset();q.flypy=row.code[0]=='@';
+        for(auto p=row.code+(q.flypy?1:0);*p;p++)q.type(*p);
+        CHECK(q.count>=(int)row.count);
+        for(int i=0;i<q.count;i++)CHECK(q.list[i]<1708);
+    }
+    for(bool f=0;;f=true){
+        q.reset();q.flypy=f;for(auto p="wwqu";*p;++p)q.type(*p);
+        CHECK(f ? (q.count&&!wcscmp(q.at(0).text,L"(◞‸◟)")) : q.count==0);
+        if(f)break;
+    }
+    Box c;
+    c.hwnd=CreateWindowW(L"EDIT",L"",WS_POPUP|ES_MULTILINE,0,0,240,60,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
+    CHECK(c.hwnd);
+    auto press=[&](WPARAM ch){
+        // Keep this thread's synthetic test queue independent of physical modifiers.
+        BYTE neutral[256]={};
+        SetKeyboardState(neutral);
+        BOOL b=FALSE;
+        key->OnTestKeyDown(&c,ch,0,&b);if(!b)return false;
+        key->OnKeyDown(&c,ch,0,&b);
+        key->OnKeyUp(&c,ch,0,&b);
+        return b!=0;
+    };
+    auto query=[&](const char* s){while(*s)if(!press(*s++))return false;return true;};
+    auto equals=[&](const wchar_t* str){
+        wchar_t text[256]={};GetWindowTextW(c.hwnd,text,256);return wcscmp(text,str)==0;
+    };
+    CHECK(!press(VK_SPACE));
+    CHECK(query("WEIQU"));CHECK(press(VK_SPACE));CHECK(equals(L"(◞‸◟)"));
+    CHECK(query("YM"));CHECK(press(VK_NEXT));CHECK(press('1'));
+    CHECK(equals(L"(◞‸◟)(ಥ﹏ಥ)"));
+    CHECK(query("KX"));CHECK(press(VK_ESCAPE));CHECK(equals(L"(◞‸◟)(ಥ﹏ಥ)"));
+    SetWindowTextW(c.hwnd,L"");CHECK(query("BAOBAOX"));CHECK(press(VK_BACK));CHECK(press('1'));
+    CHECK(equals(L"(づ｡◕‿‿◕｡)づ"));
+    CHECK(query("WQ"));key->OnSetFocus(FALSE);CHECK(!press(VK_RETURN));
+    CHECK(c.count==1);key->Release();DestroyWindow(c.hwnd);CHECK(unload()==S_OK);FreeLibrary(lib);
+    printf("PASS %u-bit: %u codes, DLL exports, TSF fixture, edit text, paging, escape, backspace, focus and release\n",
+           (unsigned)sizeof(void*)*8,(unsigned)_countof(table));return 0;
+}

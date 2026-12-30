@@ -1,0 +1,528 @@
+using System;
+using System.Drawing;
+using System.Linq;
+using System.IO;
+using System.Windows.Forms;
+using System.Runtime.InteropServices;
+
+internal sealed class Pocket : Form {
+    const int Hot=0x312;
+    internal const string Caption="颜文字口袋 · KaoPocket";
+    readonly Library db;
+    readonly Generator gen=new Generator();
+    readonly CustomGenerator custom=new CustomGenerator();
+    readonly Panel basicPane=new Panel(),detailPane=new Panel();
+    readonly ComboBox[] fields=new ComboBox[11];
+    readonly CheckBox[] pins=new CheckBox[11];
+    readonly Button simpleMode,detailMode;
+    readonly Label tip;
+    readonly Font previewFont=new Font("Segoe UI",19f);
+    readonly Font previewEmoji=new Font("Segoe UI Emoji",19f);
+    readonly ToolTip fullText=new ToolTip();
+    bool detailed,syncing;
+    readonly Panel browser=new Panel(),maker=new Panel();
+    readonly TextBox search=new TextBox{BorderStyle=BorderStyle.None,MaxLength=120};
+    readonly ComboBox categories=new ComboBox();
+    readonly Button[] tabs=new Button[4];
+    readonly CheckBox[] locks=new CheckBox[5];
+    readonly ComboBox[] choices=new ComboBox[5];
+    readonly Tiles tiles=new Tiles();
+    readonly Timer pasteTimer=new Timer{Interval=35};
+    readonly Timer notice=new Timer{Interval=1700};
+    readonly Label hint=new Label(),pager=new Label(),preview=new Label(),status=new Label();
+    readonly ContextMenuStrip menu=new ContextMenuStrip();
+    readonly NotifyIcon tray;
+    readonly Button save;
+    readonly ToolStripMenuItem hotMenu=new ToolStripMenuItem("呼出快捷键");
+    readonly ToolStripMenuItem copyOnly=new ToolStripMenuItem("仅复制，不自动粘贴");
+    readonly float scale;
+    readonly bool testing;
+    IntPtr target,focus;
+    int tab,attempts;
+    uint sequence;
+    string hotKey="";
+    bool leaving,changing,showingMenu;
+    internal bool Registered {get{return hotKey.Length>0;}}
+    internal string Shortcut {get{return Registered?"Ctrl + Alt + "+hotKey:"未设置热键";}}
+    int Px(int n){return (int)Math.Round(n*scale);}
+    T Put<T>(Control p,T item,int x,int y,int w,int h) where T:Control {
+        item.SetBounds(Px(x),Px(y),Px(w),Px(h));p.Controls.Add(item);return item;
+    }
+    Button Btn(Control parent,string text,int x,int y,int w,int h,Action fn) {
+        var btn=new Button{Text=text,FlatStyle=FlatStyle.Flat,BackColor=Color.White,ForeColor=Tiles.Ink,
+            TabStop=false,Cursor=Cursors.Hand,UseMnemonic=false};
+        btn.FlatAppearance.BorderSize=0;btn.FlatAppearance.MouseOverBackColor=Tiles.Tint;
+        btn.Click+=delegate{fn();};
+        return Put(parent,btn,x,y,w,h);
+    }
+    static void Accent(Button b) {
+        b.ForeColor=Color.White;b.BackColor=Tiles.Blue;
+        b.FlatAppearance.MouseOverBackColor=Color.FromArgb(63,69,197);
+    }
+    Label TextAt(Control parent,string text,int x,int y,int w,int h) {
+        return Put(parent,new Label{Text=text,ForeColor=Tiles.Muted,TextAlign=ContentAlignment.MiddleLeft},x,y,w,h);
+    }
+    internal Pocket(Library library,bool test) {
+        db=library;testing=test;
+        AutoScaleMode=AutoScaleMode.None;
+        using(var g=Graphics.FromHwnd(IntPtr.Zero))scale=g.DpiX/96f;
+        Font=new Font("Microsoft YaHei UI",9.5f);
+        ForeColor=Tiles.Ink;BackColor=Tiles.Ground;
+        FormBorderStyle=FormBorderStyle.None;
+        StartPosition=FormStartPosition.Manual;
+        ShowInTaskbar=false;TopMost=true;
+        Text=Caption;KeyPreview=true;
+        ClientSize=new Size(Px(586),Px(492));
+        using(var stream=typeof(Pocket).Assembly.GetManifestResourceStream("cat"))
+        using(var bitmap=new Bitmap(stream)) {
+            IntPtr handle=bitmap.GetHicon();
+            try {Icon=(Icon)Icon.FromHandle(handle).Clone();}
+            finally {Native.DestroyIcon(handle);}
+        }
+        var bar=Put(this,new Panel{BackColor=Color.White},1,1,584,48);
+        var logo=Put(bar,new PictureBox{Image=Icon.ToBitmap(),SizeMode=PictureBoxSizeMode.Zoom},13,8,32,32);
+        var title=TextAt(bar,"颜文字口袋",52,0,115,48);
+        DragHandle(bar);DragHandle(logo);DragHandle(title);
+        title.Font=new Font(Font.FontFamily,12f,FontStyle.Bold);title.ForeColor=Tiles.Ink;
+        string[] names={"全部","收藏","最近","生成器"};
+        for(int i=0;i<4;i++){
+            int j=i;tabs[i]=Btn(bar,names[i],176+i*72,7,68,34,()=>Switch(j));
+        }
+        Btn(bar,"•••",487,6,42,36,()=>menu.Show(this,new Point(Px(475),Px(43))));
+        Btn(bar,"×",535,6,40,36,Dismiss).Font=new Font("Segoe UI",15f);
+        Put(this,browser,1,49,584,441);
+        Put(this,maker,1,49,584,441);
+        var strip=Put(browser,new Panel{BackColor=Color.White},14,12,401,36);
+        TextAt(strip,"搜索",10,0,48,36).ForeColor=Tiles.Blue;
+        Put(strip,search,58,7,305,26);search.Font=new Font(Font.FontFamily,11f);search.ForeColor=Tiles.Ink;
+        Btn(strip,"×",365,1,35,34,()=>{search.Clear();search.Focus();});
+        categories.DropDownStyle=ComboBoxStyle.DropDownList;categories.FlatStyle=FlatStyle.Flat;
+        categories.IntegralHeight=false;categories.DropDownHeight=Px(320);
+        categories.Font=new Font(Font.FontFamily,10.5f);
+        categories.Items.AddRange(db.Categories.ToArray());categories.SelectedIndex=0;
+        Put(browser,categories,426,16,143,33);
+        categories.SelectionChangeCommitted+=delegate{Filter();BeginInvoke((Action)(()=>search.Focus()));};
+        search.TextChanged+=delegate{if(!changing)Filter();};
+        tiles.Favorite=db.Starred;tiles.Pick=Use;
+        tiles.FlipStar=ToggleStar;tiles.RefreshFooter=Footer;
+        Put(browser,tiles,10,57,564,340);
+        Put(browser,hint,14,398,379,39);hint.ForeColor=Tiles.Muted;
+        hint.Font=new Font(Font.FontFamily,8.5f);hint.TextAlign=ContentAlignment.MiddleLeft;
+        Btn(browser,"‹",397,402,32,30,()=>Page(-1));
+        Put(browser,pager,430,402,104,30);pager.TextAlign=ContentAlignment.MiddleCenter;
+        Btn(browser,"›",536,402,32,30,()=>Page(1));
+        simpleMode=Btn(maker,"简单",15,10,82,34,()=>Mode(false));
+        detailMode=Btn(maker,"复杂",15,48,82,34,()=>Mode(true));
+        Put(maker,preview,106,10,359,72);preview.BackColor=Tiles.Tint;
+        preview.Paint+=delegate(object sender,PaintEventArgs e){
+            var r=preview.ClientRectangle;r.Inflate(-Px(6),-Px(3));
+            string value=Expression();
+            if(value.Length>26) {
+                int split=value.Length/2;
+                if(Char.IsLowSurrogate(value[split]))split++;
+                value=value.Insert(split,"\n");
+            }
+            Tiles.DrawExpression(e.Graphics,value,value.Any(Char.IsHighSurrogate)?previewEmoji:previewFont,r);
+        };
+        save=Btn(maker,"♡ 收藏",475,10,94,72,ToggleStar);
+        Put(maker,basicPane,0,88,584,264);
+        Put(maker,detailPane,0,88,584,264);
+        for(int i=0;i<5;i++){
+            int j=i,y=8+i*51;
+            TextAt(basicPane,Generator.Names[i],62,y,58,35);
+            Btn(basicPane,"‹",128,y,42,35,()=>Cycle(j,-1));
+            var box=new ComboBox{FlatStyle=FlatStyle.Flat,DropDownStyle=ComboBoxStyle.DropDownList,Font=new Font("Segoe UI",12f)};
+            foreach(string value in Generator.Items[i])box.Items.Add(value==" "?"无":value.Replace(" ","　"));
+            box.SelectedIndex=0;choices[i]=Put(basicPane,box,181,y+2,167,32);
+            box.SelectedIndexChanged+=delegate{gen.Index[j]=box.SelectedIndex;Preview();};
+            Btn(basicPane,"›",360,y,42,35,()=>Cycle(j,1));
+            locks[i]=Put(basicPane,new CheckBox{Text="锁定",ForeColor=Tiles.Muted},437,y,85,35);
+            locks[i].CheckedChanged+=delegate{gen.Locked[j]=locks[j].Checked;};
+        }
+        for(int row=0;row<6;row++){
+            AddField(row,15,5+row*43);
+            if(row!=5)AddField(10-row,302,5+row*43);
+        }
+        Btn(detailPane,"从简单档载入",302,220,137,33,()=>{
+            custom.Import(gen);SyncCustom();Info("已载入简单档的表情和锁定状态");
+        });
+        var presets=new ContextMenuStrip();
+        for(int index=0;index<CustomGenerator.Presets.Length;index++){
+            int n=index;
+            var values=CustomGenerator.Presets[index];
+            presets.Items.Add(values[0]+"     "+String.Concat(values.Skip(1)),null,delegate{
+                custom.LoadPreset(n);SyncCustom();
+            });
+        }
+        var load=Btn(detailPane,"动作模板 ▾",448,220,121,33,()=>{});
+        load.Click+=delegate{presets.Show(load,new Point(0,load.Height));};
+        load.Disposed+=delegate{presets.Dispose();};
+        Btn(maker,"重置",15,358,95,40,()=>{
+            if(detailed){custom.Reset();SyncCustom();return;}
+            for(int i=0;i<5;i++){locks[i].Checked=false;choices[i].SelectedIndex=0;}Preview();
+        });
+        Btn(maker,"随机生成",119,358,132,40,()=>{
+            if((detailed?custom.Locked:gen.Locked).All(x=>x)){Info("请先解除一个锁定");return;}
+            if(detailed){custom.Roll();SyncCustom();return;}
+            gen.Roll();for(int i=0;i<5;i++) choices[i].SelectedIndex=gen.Index[i];Preview();
+        });
+        Btn(maker,"只复制",261,358,128,40,()=>Use(true));
+        Accent(Btn(maker,"使用颜文字",399,358,170,40,()=>Use(false)));
+        tip=TextAt(maker,"",15,402,554,35);
+        Mode(false);
+        Put(this,status,12,450,380,36);status.TextAlign=ContentAlignment.MiddleLeft;status.ForeColor=Tiles.Blue;
+        status.Hide();status.BringToFront();
+        notice.Tick+=delegate{notice.Stop();status.Hide();};
+        pasteTimer.Tick+=delegate{TryPaste();};
+        menu.Items.Add("打开颜文字口袋",null,delegate{Popup(false);});
+        menu.Items.Add(hotMenu);
+        var scheme=new ToolStripMenuItem("输入方案");
+        var full=new ToolStripMenuItem("全拼（默认）");
+        var fly=new ToolStripMenuItem("小鹤双拼（兼容全拼）");
+        scheme.DropDownItems.Add(full);scheme.DropDownItems.Add(fly);
+        menu.Items.Add(scheme);
+        if(!testing)db.Flypy=Object.Equals(Microsoft.Win32.Registry.GetValue(
+            @"HKEY_CURRENT_USER\Software\KaoPocket","Flypy",0),1);
+        full.Checked=!db.Flypy;fly.Checked=db.Flypy;
+        EventHandler setMode=(sender,args)=>{
+            bool selected=sender==fly;
+            try{
+                if(!testing)Microsoft.Win32.Registry.SetValue(@"HKEY_CURRENT_USER\Software\KaoPocket","Flypy",selected?1:0);
+                full.Checked=!selected;fly.Checked=selected;db.Flypy=selected;
+                if(tab!=3)Filter();
+            }catch(UnauthorizedAccessException){Warn("无法保存输入方案");}
+        };
+        full.Click+=setMode;fly.Click+=setMode;
+        foreach(string letter in new[]{"K","J","Q","Y","M","U","O"}){
+            string key=letter;
+            hotMenu.DropDownItems.Add("Ctrl + Alt + "+key,null,delegate{
+                if(key!=hotKey && !Bind(key)) Warn("这个快捷键已被占用，请换一个。");
+                else if(!db.Save("hotkey",key))Warn("快捷键已更改，但无法保存。");
+            });
+        }
+        copyOnly.CheckOnClick=true;copyOnly.Checked=db.ReadSetting("mode")=="copy";
+        copyOnly.CheckedChanged+=delegate{
+            if(!db.Save("mode",copyOnly.Checked?"copy":"paste"))Warn("无法保存偏好。");
+            Footer();
+        };
+        menu.Items.Add(copyOnly);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("退出颜文字口袋",null,delegate{leaving=true;Close();Application.ExitThread();});
+        menu.Opening+=delegate{showingMenu=true;};menu.Closed+=delegate{showingMenu=false;};
+        tray=new NotifyIcon{Icon=Icon,Text="颜文字口袋",ContextMenuStrip=menu};
+        tray.MouseClick+=delegate(object o,MouseEventArgs e){if(e.Button==MouseButtons.Left)Popup(false);};
+        Switch(0);
+        if(!testing){
+            string preferred=db.ReadSetting("hotkey");
+            if(preferred.Length!=1 || !"KJQYMUO".Contains(preferred))preferred="K";
+            foreach(string key in new[]{preferred,"K","J","Q","Y","M","U","O"})if(Bind(key))break;
+            tray.Visible=true;
+            if(preferred!=hotKey) Warn(Registered?"首选快捷键已占用，改用 "+Shortcut:"快捷键均被占用，请从托盘打开。");
+        }
+    }
+    bool Bind(string key) {
+        int id=key[0];
+        if(!Native.RegisterHotKey(Handle,id,0x4003,(uint)id))return false;
+        if(Registered)Native.UnregisterHotKey(Handle,hotKey[0]);
+        hotKey=key;
+        foreach(ToolStripMenuItem item in hotMenu.DropDownItems)item.Checked=item.Text==Shortcut;
+        tray.Text="颜文字口袋  "+Shortcut;return true;
+    }
+    internal void Warn(string message){
+        if(testing)return;
+        tray.ShowBalloonTip(2200,"颜文字口袋",message,ToolTipIcon.Info);
+    }
+    void Info(string message) {
+        notice.Stop();status.Text=message;status.Show();notice.Start();
+    }
+    void Cycle(int i,int step) {
+        var box=choices[i];box.SelectedIndex=(box.SelectedIndex+step+box.Items.Count)%box.Items.Count;
+    }
+    void AddField(int i,int x,int y) {
+        TextAt(detailPane,CustomGenerator.Names[i],x,y,62,33);
+        var field=new ComboBox{DropDownStyle=ComboBoxStyle.DropDown,FlatStyle=FlatStyle.Flat,
+            MaxLength=10,Font=new Font("Segoe UI",11f),AccessibleName=CustomGenerator.Names[i]};
+        field.Items.AddRange(CustomGenerator.Options[i]);
+        fields[i]=Put(detailPane,field,x+64,y+2,129,31);
+        pins[i]=Put(detailPane,new CheckBox{Text="锁定",ForeColor=Tiles.Muted},x+202,y,69,33);
+        pins[i].CheckedChanged+=delegate{if(!syncing)custom.Locked[i]=pins[i].Checked;};
+        field.TextChanged+=delegate{if(!syncing){custom.Value[i]=field.Text;Preview();}};
+    }
+    void SyncCustom(){
+        syncing=true;
+        for(int i=0;i<fields.Length;i++){
+            fields[i].Text=custom.Value[i];pins[i].Checked=custom.Locked[i];
+        }
+        syncing=false;Preview();
+    }
+    void Mode(bool value){
+        detailed=value;
+        basicPane.Visible=!value;detailPane.Visible=value;
+        simpleMode.BackColor=value?Color.White:Tiles.Tint;simpleMode.ForeColor=value?Tiles.Muted:Tiles.Blue;
+        detailMode.BackColor=value?Tiles.Tint:Color.White;detailMode.ForeColor=value?Tiles.Blue:Tiles.Muted;
+        tip.Text=value?"左右部件可单独输入或下拉选择，留空即可移除。锁定后随机时保留。":
+            "左右成对调整。锁定喜欢的部件，再随机组合其余部分。";
+        status.Hide();SyncCustom();
+    }
+    string Expression(){return detailed?custom.Build():gen.Build();}
+    void Preview() {
+        string value=Expression();
+        preview.AccessibleName=value;fullText.SetToolTip(preview,value);preview.Invalidate();
+        bool active=db.Starred(db.Get(value));
+        save.Text=active?"♥ 已收藏":"♡ 收藏";save.ForeColor=active?Tiles.Pink:Tiles.Blue;
+    }
+    void Switch(int n) {
+        tab=n;
+        status.Hide();
+        for(int i=0;i<tabs.Length;i++){
+            tabs[i].BackColor=i==tab?Tiles.Tint:Color.White;
+            tabs[i].ForeColor=i==tab?Tiles.Blue:Tiles.Muted;
+        }
+        maker.Visible=n==3;browser.Visible=n!=3;
+        if(n==3){Preview();return;}
+        changing=true;categories.SelectedIndex=0;search.Clear();changing=false;
+        Filter();search.Focus();
+    }
+    void Filter() {
+        tiles.Empty=search.Text!=""||categories.SelectedIndex>0?"没有匹配项，换个关键词或分类试试":
+            tab==1?"点击爱心或右键收藏颜文字":"使用过的颜文字会出现在这里";
+        tiles.Rows=db.Find(tab,categories.SelectedIndex,search.Text);
+        tiles.Change(0);
+    }
+    void Footer() {
+        int n=tiles.Rows.Count;
+        pager.Text=n==0?"0 / 0":(tiles.Start/Tiles.Count+1)+" / "+((n+Tiles.Count-1)/Tiles.Count);
+        hint.Text=n+" 条    ↑↓←→ 选择    "+(copyOnly.Checked||target==IntPtr.Zero?"Enter 复制":"Enter 粘贴    Ctrl+Enter 复制")+"    Esc 隐藏";
+    }
+    void Page(int d) {
+        if(tiles.Rows.Count==0)return;
+        int n=tiles.Start+d*Tiles.Count;
+        if(n<0)n=(tiles.Rows.Count-1)/Tiles.Count*Tiles.Count;
+        else if(n>=tiles.Rows.Count)n=0;
+        tiles.Change(n);
+    }
+    Face Selected {get{return tab==3?db.Get(Expression()):tiles.Selected;}}
+    void ToggleStar() {
+        var item=Selected;if(item==null)return;
+        if(string.IsNullOrWhiteSpace(item.Text)){Info("请先添加表情部件");return;}
+        int old=tiles.Current;
+        if(!db.Toggle(item))Info("无法保存收藏，请检查本地目录权限");
+        if(tab==3)Preview();
+        else if(tab==1){Filter();tiles.Change(old);}
+        else tiles.Invalidate();
+    }
+    void Use(bool onlyCopy) {
+        var f=Selected;if(f==null)return;
+        if(string.IsNullOrWhiteSpace(f.Text)){Info("请先添加表情部件");return;}
+        try {
+            Clipboard.SetDataObject(f.Text,true,4,20);
+            sequence=Native.GetClipboardSequenceNumber();
+        } catch(ExternalException) {Info("剪贴板正忙，请重试");return;}
+        if(!db.Used(f))Warn("无法保存最近使用记录");
+        bool paste=!onlyCopy&&!copyOnly.Checked&&focus!=IntPtr.Zero;
+        Dismiss();
+        if(paste){attempts=0;pasteTimer.Start();}
+        else if(!onlyCopy&&!copyOnly.Checked)Warn("已复制，请在输入框中按 Ctrl + V 粘贴。");
+    }
+    void TryPaste() {
+        if(++attempts<7 && (ModifierKeys!=Keys.None || Native.GetForegroundWindow()!=target))return;
+        pasteTimer.Stop();
+        if(!Native.Paste(target,focus,sequence))Warn(Native.GetClipboardSequenceNumber()!=sequence?
+            "剪贴板已变化，已取消粘贴。":"未能粘贴到原窗口，请手动按 Ctrl + V。");
+    }
+    Point Within(Point wanted,Rectangle area) {
+        return new Point(Math.Max(area.Left,Math.Min(wanted.X,area.Right-Width)),
+                         Math.Max(area.Top,Math.Min(wanted.Y,area.Bottom-Height)));
+    }
+    Point RestorePoint(Rectangle area) {
+        string[] data=db.ReadSetting("position").Split(',');
+        int x,y;
+        if(data.Length==2 && int.TryParse(data[0],out x) && int.TryParse(data[1],out y))
+            return Within(new Point(area.Left+x,area.Top+y),area);
+        return Within(new Point(area.Left+(area.Width-Width)/2,area.Top+(area.Height-Height)/3),area);
+    }
+    void StorePoint(Rectangle area) {
+        db.Save("position",(Left-area.Left)+","+(Top-area.Top));
+    }
+    void DragHandle(Control grip) {
+        grip.Cursor=Cursors.SizeAll;
+        Point anchor=Point.Empty;
+        bool moving=false;
+        grip.MouseDown+=delegate(object sender,MouseEventArgs args) {
+            if(args.Button!=MouseButtons.Left)return;
+            anchor=PointToClient(grip.PointToScreen(args.Location));
+            moving=true;grip.Capture=true;
+        };
+        grip.MouseMove+=delegate(object sender,MouseEventArgs args) {
+            if(!moving || args.Button!=MouseButtons.Left)return;
+            Point cursor=grip.PointToScreen(args.Location);
+            Location=Within(new Point(cursor.X-anchor.X,cursor.Y-anchor.Y),Screen.FromPoint(cursor).WorkingArea);
+        };
+        grip.MouseCaptureChanged+=delegate{
+            if(!moving || grip.Capture)return;
+            moving=false;
+            StorePoint(Screen.FromControl(this).WorkingArea);
+        };
+        grip.MouseUp+=delegate(object sender,MouseEventArgs args){
+            if(moving && args.Button==MouseButtons.Left)grip.Capture=false;
+        };
+    }
+    internal void Popup(bool capture) {
+        pasteTimer.Stop();
+        if(Visible){Dismiss();return;}
+        target=capture?Native.GetForegroundWindow():IntPtr.Zero;
+        focus=Native.FocusOf(target);
+        if(focus==IntPtr.Zero || target==Handle){target=focus=IntPtr.Zero;}
+        var area=(target==IntPtr.Zero?Screen.FromPoint(Cursor.Position):Screen.FromHandle(target)).WorkingArea;
+        if(!testing)Location=RestorePoint(area);
+        Switch(0);
+        Show();Native.SetForegroundWindow(Handle);Activate();search.Focus();
+    }
+    void Dismiss() {
+        Hide();
+        if(target!=IntPtr.Zero && Native.IsWindowVisible(target))Native.SetForegroundWindow(target);
+    }
+    protected override void OnDeactivate(EventArgs e) {
+        base.OnDeactivate(e);
+        if(Visible && !showingMenu && !testing)Hide();
+    }
+    protected override void OnPaint(PaintEventArgs e) {
+        base.OnPaint(e);e.Graphics.DrawRectangle(Pens.LightSteelBlue,0,0,Width-1,Height-1);
+    }
+    protected override void WndProc(ref Message m) {
+        if(m.Msg==0x8002){m.Result=Registered?(IntPtr)hotKey[0]:IntPtr.Zero;return;}
+        if(m.Msg==Hot && Registered && m.WParam.ToInt32()==hotKey[0]){Popup(true);return;}
+        if(m.Msg==0x8001){if(!Visible)Popup(false);else Activate();return;}
+        if(m.Msg==0x20A && tab!=3 && !categories.DroppedDown){
+            Page(((short)(m.WParam.ToInt64()>>16))>0?-1:1);return;
+        }
+        base.WndProc(ref m);
+    }
+    protected override bool ProcessCmdKey(ref Message m,Keys keys) {
+        if(categories.DroppedDown||choices.Any(c=>c!=null && c.DroppedDown)||
+           fields.Any(c=>c!=null && (c.DroppedDown || (c.ContainsFocus && Native.Composing(Native.FocusOf(Handle)))))||
+           (search.Focused&&Native.Composing(search.Handle)))return base.ProcessCmdKey(ref m,keys);
+        switch(keys) {
+            case Keys.Escape:Dismiss();return true;
+            case Keys.Enter:Use(false);return true;
+            case Keys.Control|Keys.Enter:Use(true);return true;
+            case Keys.Control|Keys.D:ToggleStar();return true;
+            case Keys.Control|Keys.Tab:Switch((tab+1)%4);return true;
+            case Keys.Control|Keys.F:if(tab==3)Switch(0);search.Focus();search.SelectAll();return true;
+        }
+        if(tab!=3 && !categories.Focused){
+            switch(keys) {
+                case Keys.Up:tiles.Change(tiles.Current-3);return true;
+                case Keys.Down:tiles.Change(tiles.Current+3);return true;
+                case Keys.Left:tiles.Change(tiles.Current-1);return true;
+                case Keys.Right:tiles.Change(tiles.Current+1);return true;
+                case Keys.PageDown:Page(1);return true;
+                case Keys.PageUp:Page(-1);return true;
+            }
+        }
+        return base.ProcessCmdKey(ref m,keys);
+    }
+    protected override void OnFormClosing(FormClosingEventArgs e) {
+        if(!leaving && e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Dismiss();return;}
+        base.OnFormClosing(e);
+    }
+    protected override void Dispose(bool disposing) {
+        if(disposing && tray!=null){
+            if(Registered && IsHandleCreated)Native.UnregisterHotKey(Handle,hotKey[0]);
+            tray.Visible=false;tray.Dispose();menu.Dispose();notice.Dispose();pasteTimer.Dispose();
+            fullText.Dispose();previewFont.Dispose();previewEmoji.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+#if TEST
+    static void MouseForTest(Control control,string method,int x,int y) {
+        var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+        typeof(Control).GetMethod(method,flags).Invoke(control,new object[]{
+            new MouseEventArgs(MouseButtons.Left,1,x,y,0)
+        });
+    }
+    void CheckDrag() {
+        var work=Screen.PrimaryScreen.WorkingArea;
+        if(work.Width<Width+40||work.Height<Height+40)return;
+        var bar=tabs[0].Parent;
+        Opacity=0;
+        foreach(Control handle in new[]{bar,bar.Controls.OfType<Label>().Single(),bar.Controls.OfType<PictureBox>().Single()}){
+            var origin=new Point(work.Left+4,work.Top+5);
+            Location=origin;
+            MouseForTest(handle,"OnMouseDown",3,3);
+            MouseForTest(handle,"OnMouseMove",17,22);
+            MouseForTest(handle,"OnMouseUp",3,3);
+            if(Left!=origin.X+14||Top!=origin.Y+19||RestorePoint(work)!=Location)
+                throw new Exception("拖动或记忆位置失败");
+        }
+        Location=new Point(-20000,-20000);Opacity=1;
+        Console.WriteLine("Drag: header, title, icon and restore OK");
+    }
+    internal void CheckUi(string folder) {
+        var area=new Rectangle(-21000,-21000,2800,2200);
+        Location=new Point(-20000,-20000);
+        StorePoint(area);
+        if(RestorePoint(area)!=Location || RestorePoint(new Rectangle(0,0,Width,Height))!=Point.Empty)
+            throw new Exception("窗口位置恢复");
+        Location=new Point(-20000,-20000);TopMost=false;
+        Show();Application.DoEvents();
+        Snapshot(folder,"main");
+        search.Text="委屈";if(!tiles.Rows.Any(x=>x.Text=="(◞‸◟)"))throw new Exception("搜索");
+        ToggleStar();Switch(1);if(tiles.Rows.Count!=1)throw new Exception("收藏");
+        ToggleStar();Switch(0);Page(-1);if(tiles.Start!=1704)throw new Exception("翻页");
+        categories.SelectedIndex=23;Filter();Snapshot(folder,"art");
+        categories.SelectedIndex=22;Filter();Snapshot(folder,"emoji");
+        Switch(3);Cycle(0,1);ToggleStar();Snapshot(folder,"maker");
+        var original=Expression();
+        Mode(true);custom.Import(gen);SyncCustom();
+        if(Expression()!=original)throw new Exception("复杂档导入");
+        fields[0].Text="☆";fields[4].Text="◕";fields[6].Text="＾";pins[4].Checked=true;
+        if(Expression()!="☆ヽ(｡◕▽＾｡)ﾉ✧")throw new Exception("左右独立输入 "+Expression());
+        Snapshot(folder,"advanced");
+        custom.Roll();SyncCustom();var randomFace=Expression();
+        if(fields[4].Text!="◕")throw new Exception("复杂档锁定");
+        Mode(false);if(Expression()!=original)throw new Exception("简单档保留");
+        Mode(true);if(Expression()!=randomFace)throw new Exception("复杂档保留");
+        for(int i=0;i<CustomGenerator.Presets.Length;i++){
+            custom.LoadPreset(i);SyncCustom();
+            if(String.Concat(fields.Select(f=>f.Text))!=Expression()||custom.Locked.Any(x=>x))
+                throw new Exception("模板载入失败");
+        }
+        Snapshot(folder,"template");
+        Mode(false);
+        Switch(1);if(tiles.Rows.Count!=1)throw new Exception("生成器收藏");
+        ToggleStar();CheckDrag();Hide();
+        using(var other=new Form{StartPosition=FormStartPosition.Manual,Location=new Point(-22000,-22000),ShowInTaskbar=false}){
+            var field=new TextBox();
+            other.Controls.Add(field);
+            other.Show();other.Activate();field.Focus();
+            Application.DoEvents();
+            if(!Native.RegisterHotKey(other.Handle,1,0x4003,(uint)'K'))Console.WriteLine("K already reserved");
+            if(Bind("K")) throw new Exception("conflict");
+            if(!Bind("J") && !Bind("Q") && !Bind("M")) throw new Exception("hotkey bind");
+            Console.WriteLine("Hotkey conflict and registration OK "+Shortcut);
+            Native.UnregisterHotKey(other.Handle,1);
+            Native.SetForegroundWindow(other.Handle);field.Focus();
+            Application.DoEvents();
+            Console.WriteLine("Mock target foreground {0}, focus {1}, GUI focus {2}",Native.GetForegroundWindow()==other.Handle,field.Focused,Native.FocusOf(other.Handle)==field.Handle);
+            if(Native.GetForegroundWindow()!=other.Handle) {
+                Console.WriteLine("SKIP: test desktop did not grant foreground focus");return;
+            }
+            Native.PostMessage(Handle,Hot,(IntPtr)hotKey[0],IntPtr.Zero);
+            Application.DoEvents();
+            if(!Visible||!search.Focused)throw new Exception("hotkey popup");
+            if(Native.SameTarget(other.Handle,field.Handle,Native.GetClipboardSequenceNumber()))
+                throw new Exception("focus guard");
+            Console.WriteLine("Captured input: "+(target==other.Handle && focus==field.Handle));
+            Dismiss();Application.DoEvents();
+            Console.WriteLine("Focus restored: "+Native.SameTarget(other.Handle,field.Handle,Native.GetClipboardSequenceNumber()));
+            if(target!=other.Handle || focus!=field.Handle || !Native.SameTarget(target,focus,Native.GetClipboardSequenceNumber()))
+                throw new Exception("target focus not restored");
+        }
+    }
+    void Snapshot(string folder,string name) {
+        Application.DoEvents();
+        using(var b=new Bitmap(Width,Height)) {DrawToBitmap(b,ClientRectangle);b.Save(Path.Combine(folder,name+".png"));}
+    }
+#endif
+}
