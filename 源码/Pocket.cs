@@ -247,6 +247,26 @@ internal sealed class Pocket : Form {
         var fly=new ToolStripMenuItem("小鹤双拼（兼容全拼）");
         scheme.DropDownItems.Add(full);scheme.DropDownItems.Add(fly);
         menu.Items.Add(scheme);
+        var manage=new ToolStripMenuItem("管理输入法…");
+        menu.Items.Add(manage);
+        menu.Opening+=delegate{
+            try{manage.Text=Setup.Installed()?"输入法已安装 · 管理…":"安装或更新输入法…";}
+            catch(Exception){manage.Text="管理输入法…";}
+        };
+        manage.Click+=delegate{
+            if(!testing)Setup.Run(new[]{"--setup"});
+        };
+        var history=new ToolStripMenuItem("记录最近使用的颜文字"){CheckOnClick=true};
+        if(!testing)db.RecordRecent=!Object.Equals(Microsoft.Win32.Registry.GetValue(
+            @"HKEY_CURRENT_USER\Software\KaoPocket","RecordRecent",1),0);
+        history.Checked=db.RecordRecent;
+        history.Click+=delegate{
+            try{
+                if(!testing)Microsoft.Win32.Registry.SetValue(@"HKEY_CURRENT_USER\Software\KaoPocket","RecordRecent",history.Checked?1:0);
+                db.RecordRecent=history.Checked;
+            }catch(UnauthorizedAccessException){history.Checked=db.RecordRecent;Warn("无法保存记录偏好");}
+        };
+        menu.Items.Add(history);
         var remember=new ToolStripMenuItem("优先显示最近用过的表情"){CheckOnClick=true};
         if(!testing)db.Remember=!Object.Equals(Microsoft.Win32.Registry.GetValue(
             @"HKEY_CURRENT_USER\Software\KaoPocket","Learn",1),0);
@@ -472,11 +492,36 @@ internal sealed class Pocket : Form {
             if(moving && args.Button==MouseButtons.Left)grip.Capture=false;
         };
     }
+    void SyncLists(){
+        if(!db.RefreshLists()||!Visible)return;
+        if(tab==3)Preview();
+        else if(tab==1||tab==2||search.TextLength>0){
+            int old=tiles.Current;
+            Filter();tiles.Change(old);
+        }else tiles.Invalidate();
+    }
+    protected override void OnActivated(EventArgs e){
+        base.OnActivated(e);
+        if(db!=null)SyncLists();
+    }
+    internal void OpenGenerator(){
+        pasteTimer.Stop();
+        var active=Native.GetForegroundWindow();
+        if(active!=Handle){
+            target=active;focus=Native.FocusOf(target);
+            if(focus==IntPtr.Zero)target=IntPtr.Zero;
+        }
+        if(!Visible&&!testing)Location=RestorePoint(Screen.FromPoint(Cursor.Position).WorkingArea);
+        db.RefreshLists();Switch(3);
+        if(!Visible)Show();
+        Native.SetForegroundWindow(Handle);Activate();
+    }
     internal void Popup(bool capture) {
         if(Visible){
             if(capture)Dismiss();else Activate();
             return;
         }
+        db.RefreshLists();
         target=capture?Native.GetForegroundWindow():IntPtr.Zero;
         focus=Native.FocusOf(target);
         if(focus==IntPtr.Zero || target==Handle){target=focus=IntPtr.Zero;}
@@ -503,6 +548,8 @@ internal sealed class Pocket : Form {
                 pasteTimer.Stop();target=focus=IntPtr.Zero;Footer();
             }
         }
+        if(m.Msg==0x8003){OpenGenerator();return;}
+        if(m.Msg==0x8004){if(Visible)SyncLists();return;}
         if(m.Msg==0x8002){m.Result=Registered?(IntPtr)hotKey[0]:IntPtr.Zero;return;}
         if(m.Msg==Hot && Registered && m.WParam.ToInt32()==hotKey[0]){Popup(true);return;}
         if(m.Msg==0x8001){if(!Visible)Popup(false);else Activate();return;}
@@ -630,6 +677,9 @@ internal sealed class Pocket : Form {
         Mode(false);
         Switch(1);if(tiles.Rows.Count!=1)throw new Exception("生成器收藏");
         ToggleStar();CheckDrag();Hide();
+        Native.PostMessage(Handle,0x8003,IntPtr.Zero,IntPtr.Zero);Application.DoEvents();
+        if(!Visible||tab!=3||!maker.Visible)throw new Exception("输入法生成器入口");
+        Hide();
         using(var other=new Form{StartPosition=FormStartPosition.Manual,Location=new Point(-22000,-22000),ShowInTaskbar=false}){
             var field=new TextBox();
             other.Controls.Add(field);

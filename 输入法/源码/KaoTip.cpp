@@ -20,13 +20,13 @@ struct ProcessorEx : ITfTextInputProcessor {
 static const GUID ProcessorExId={0x6e4e2102,0xf9cd,0x433d,{0xb4,0x96,0x30,0x3c,0xe0,0x3a,0x65,0x07}};
 extern "C" void __cxa_pure_virtual(){abort();}
 
-static const CLSID ClassId={0xd79ffebd,0x9829,0x4f17,{0x98,0x7d,0x94,0x81,0x06,0xa0,0x71,0x61}};
-static const GUID Profile={0xda238b16,0x13ed,0x44bc,{0x95,0xec,0x27,0xe7,0x27,0x48,0x6a,0x40}};
+static const CLSID ClassId={0x400ff529,0x5a0b,0x4455,{0x89,0x73,0x37,0x00,0x19,0x71,0x23,0xd1}};
+static const GUID Profile={0x735f1bbb,0xeee5,0x45dd,{0xa6,0xf6,0xda,0x4c,0x8f,0x77,0x21,0x71}};
 static const GUID Immersive={0x13a016df,0x560b,0x46cd,{0x94,0x7a,0x4c,0x3a,0xf1,0xe0,0xe3,0x5d}};
 static const GUID TrayCap={0x25504fb4,0x7bab,0x4bc1,{0x9c,0x69,0xcf,0x81,0x89,0x0f,0x0e,0xf5}};
 static const wchar_t Title[]=L"颜文字口袋";
-static const wchar_t ClassPath[]=L"SOFTWARE\\Classes\\CLSID\\{D79FFEBD-9829-4F17-987D-948106A07161}";
-static const wchar_t WindowName[]=L"KaoPocket.Candidates.d79ffebd";
+static const wchar_t ClassPath[]=L"SOFTWARE\\Classes\\CLSID\\{400FF529-5A0B-4455-8973-3700197123D1}";
+static const wchar_t WindowName[]=L"KaoPocket.Candidates.400ff529";
 static HINSTANCE instance;
 static LONG objects;
 constexpr int pageSize=5;
@@ -42,6 +42,7 @@ struct Gesture {
     unsigned cheekCount;
 };
 #include "dict.inc"
+#include "Personal.h"
 
 struct Search {
     char code[33]={};
@@ -55,8 +56,6 @@ struct Search {
     wchar_t previous[2*batch][321]={};
     unsigned state=0,theme=0;
     int poolCount=0;
-    unsigned short preferred[12]={};
-    int preferenceCount=0;
     unsigned next(unsigned bound){
         if(!state){
             LARGE_INTEGER tick;
@@ -66,22 +65,57 @@ struct Search {
         state^=state<<13;state^=state>>17;state^=state<<5;
         return state%bound;
     }
-    void remember(int index){
-        if(!learn||generated)return;
-        auto item=list[index];
-        int i=0;
-        while(i<preferenceCount&&preferred[i]!=item)i++;
-        if(i==preferenceCount&&preferenceCount<(int)_countof(preferred))preferenceCount++;
-        if(i==preferenceCount)--i;
-        for(;i>0;i--)preferred[i]=preferred[i-1];
-        preferred[0]=item;
+    PersonalList stars,recent;
+    enum View { Normal,Stars,Recent,Maker } view=Normal;
+    bool record=true;
+    int* preference=nullptr;
+    ~Search(){freeList(preference);}
+    static int faceId(const wchar_t* text){
+        wchar_t normalized[514];int n=0;
+        for(auto p=text;*p;p++){
+            if(*p=='\n'&&(p==text||p[-1]!='\r'))normalized[n++]='\r';
+            normalized[n++]=*p;
+        }
+        normalized[n]=0;
+        int l=0,r=(int)_countof(byText);
+        while(l<r){
+            int mid=(l+r)/2;
+            int cmp=wcscmp(entries[byText[mid]].text,normalized);
+            if(!cmp)return byText[mid];
+            if(cmp<0)l=mid+1;else r=mid;
+        }
+        return -1;
+    }
+    void readLists(){
+        stars.read(L"stars");recent.read(L"recent");
+        if(!learn||(!stars.count&&!recent.count)){
+            freeList(preference);preference=nullptr;return;
+        }
+        if(!preference)preference=(int*)allocateList(sizeof(int)*_countof(entries));
+        if(!preference)return;
+        memset(preference,0,sizeof(int)*_countof(entries));
+        auto rank=[&](const PersonalList& data,int start){
+            for(int i=0;i<data.count;i++){
+                int id=faceId(data.item[i]);
+                if(id>=0&&!preference[id])preference[id]=start+i;
+            }
+        };
+        rank(recent,1);rank(stars,1+recent.count);
     }
     void promote(){
-        if(!learn)return;
-        for(int p=0;p<preferenceCount;p++)for(int i=0;i<count;i++)if(list[i]==preferred[p]){
-            auto item=list[i];
-            memmove(list+1,list,i*sizeof(*list));list[0]=item;return;
+        if(!learn||!preference)return;
+        int best=0,score=INT_MAX;
+        for(int i=0;i<count;i++){
+            int r=preference[list[i]];
+            if(r&&r<score){best=i;score=r;if(r==1)break;}
         }
+        if(best){
+            auto item=list[best];memmove(list+1,list,best*sizeof(*list));list[0]=item;
+        }
+    }
+    void personal(View v){
+        view=v;generated=false;selected=0;
+        count=v==Stars?stars.count:v==Recent?recent.count:1;
     }
     bool repeated(const wchar_t* s,int n,int prior) const{
         for(int i=0;i<n;i++)if(!wcscmp(choices[i].text,s))return true;
@@ -158,8 +192,11 @@ struct Search {
         }
     }
     void refresh() {
-        count=selected=poolCount=0;theme=0;generated=false;
+        count=selected=poolCount=0;theme=0;generated=false;view=Normal;
         if(!length)return;
+        if(!strcmp(code,"shoucang")||(flypy&&!strcmp(code,"uzch"))){personal(Stars);return;}
+        if(!strcmp(code,"zuijin")||(flypy&&!strcmp(code,"zvjb"))){personal(Recent);return;}
+        if(!strcmp(code,"shengchengqi")||(flypy&&!strcmp(code,"ugigqi"))){personal(Maker);return;}
         const char* suffix=!strncmp(code,"suiji",5)?code+5:flypy&&!strncmp(code,"svji",4)?code+4:nullptr;
         if(suffix){
             if(*suffix){
@@ -172,7 +209,7 @@ struct Search {
         lookup(code,false);
         if(count!=(int)_countof(entries))promote();
     }
-    void reset() {SecureZeroMemory(code,sizeof(code));length=count=selected=0;generated=false;}
+    void reset() {SecureZeroMemory(code,sizeof(code));length=count=selected=0;generated=false;view=Normal;}
     void type(char c) {if(length<32){code[length++]=c;code[length]=0;refresh();}}
     void back() {if(length){code[--length]=0;refresh();}}
     int first() const {return selected/pageSize*pageSize;}
@@ -181,7 +218,12 @@ struct Search {
         int n=first()+pageSize*step;
         selected=n<0&&count?(count-1)/pageSize*pageSize:n>=count?0:n;
     }
-    const Entry& at(int i) const {return generated?choices[i]:entries[list[i]];}
+    Entry at(int i) const {
+        if(view==Stars)return {stars.item[i],L"收藏"};
+        if(view==Recent)return {recent.item[i],L"最近"};
+        if(view==Maker)return {L"打开颜文字生成器",L"面板"};
+        return generated?choices[i]:entries[list[i]];
+    }
 };
 
 struct Lifetime {
@@ -250,7 +292,7 @@ struct Service final:ProcessorEx,ITfKeyEventSink,ITfThreadMgrEventSink,Lifetime 
     ITfContext* ctx=nullptr;
     TfClientId id=0;
     DWORD cookie=TF_INVALID_COOKIE;
-    bool advised=false,failed=false;
+    bool advised=false,failed=false,listError=false,panelError=false;
     Search search;
     HWND win=nullptr;
     int dpi=96;
@@ -336,6 +378,7 @@ struct Service final:ProcessorEx,ITfKeyEventSink,ITfThreadMgrEventSink,Lifetime 
             return true;
         }
         if(!search.length || c!=ctx)return false;
+        if(key==VK_F2)return search.count&&search.view!=Search::Maker&&GetKeyState(VK_SHIFT)>=0;
         if(key==VK_TAB)return search.generated&&GetKeyState(VK_SHIFT)>=0;
         return (key>='1'&&key<='5')||key==VK_SPACE||key==VK_RETURN||key==VK_ESCAPE||
             key==VK_BACK||key==VK_UP||key==VK_DOWN||key==VK_LEFT||key==VK_RIGHT||
@@ -354,7 +397,7 @@ struct Service final:ProcessorEx,ITfKeyEventSink,ITfThreadMgrEventSink,Lifetime 
         if(ctx&&ctx!=c)clear();
         *eat=wants(c,k);
         if(!*eat)return S_OK;
-        down[k]=true;failed=false;
+        down[k]=true;failed=listError=panelError=false;
         if(!ctx){
             ctx=c;ctx->AddRef();
             DWORD mode=0,size=sizeof(mode);
@@ -363,11 +406,15 @@ struct Service final:ProcessorEx,ITfKeyEventSink,ITfThreadMgrEventSink,Lifetime 
             size=sizeof(mode);
             search.learn=RegGetValueW(HKEY_CURRENT_USER,L"Software\\KaoPocket",L"Learn",
                 RRF_RT_REG_DWORD,nullptr,&mode,&size)!=ERROR_SUCCESS||mode!=0;
-            if(!search.learn)search.preferenceCount=0;
+            size=sizeof(mode);
+            search.record=RegGetValueW(HKEY_CURRENT_USER,L"Software\\KaoPocket",L"RecordRecent",
+                RRF_RT_REG_DWORD,nullptr,&mode,&size)!=ERROR_SUCCESS||mode!=0;
+            search.readLists();
         }
         if(k>='A'&&k<='Z')search.type((char)(k-'A'+'a'));
         else if(k==VK_ESCAPE){clear();return S_OK;}
         else if(k==VK_BACK)search.back();
+        else if(k==VK_F2){toggle(search.selected);return S_OK;}
         else if(k==VK_TAB)search.generate();
         else if(k==VK_UP)search.move(-1);
         else if(k==VK_DOWN)search.move(1);
@@ -380,12 +427,68 @@ struct Service final:ProcessorEx,ITfKeyEventSink,ITfThreadMgrEventSink,Lifetime 
         if(!search.length)clear();else show();
         return S_OK;
     }
+    static HWND panel(){return FindWindowW(nullptr,testingLists()?L"KaoPocket.TestPanel":L"颜文字口袋 · KaoPocket");}
+    void notifyPanel(){
+        HWND h=panel();
+        if(h)PostMessageW(h,0x8004,0,0);
+    }
+    void toggle(int i){
+        if(i<0||i>=search.count||search.view==Search::Maker)return;
+        bool ok=PersonalList::write(L"stars",search.at(i).text,true);
+        if(ok){
+            search.readLists();
+            if(search.view==Search::Stars){
+                search.personal(Search::Stars);
+                search.selected=search.count?minIndex(i,search.count-1):0;
+            }
+            notifyPanel();
+        }
+        listError=!ok;
+        show();
+    }
+    static int minIndex(int a,int b){return a<b?a:b;}
+    void openMaker(){
+        // An explicit candidate command opens the same panel. Never use a
+        // user-configured command or an application search path in a TSF host.
+        HWND h=panel();
+        if(h){
+            DWORD pid=0;GetWindowThreadProcessId(h,&pid);
+            if(pid)AllowSetForegroundWindow(pid);
+            if(PostMessageW(h,0x8003,0,0)){clear();return;}
+        }else if(!testingLists()){
+            wchar_t path[MAX_PATH]={};
+            DWORD n=GetModuleFileNameW(instance,path,MAX_PATH);
+            wchar_t* file=n&&n<MAX_PATH?wcsrchr(path,L'\\'):nullptr;
+            if(file&&file-path+22<MAX_PATH&&!_wcsicmp(file+1,sizeof(void*)==8?L"KaoTip13-64.dll":L"KaoTip13-32.dll")){
+                wcscpy(file+1,L"KaoPocket13.exe");
+                wchar_t args[]=L"KaoPocket13.exe --generator";
+                STARTUPINFOW si{};si.cb=sizeof(si);PROCESS_INFORMATION pi{};
+                wchar_t folder[MAX_PATH];wcscpy(folder,path);folder[file-path]=0;
+                if(CreateProcessW(path,args,nullptr,nullptr,FALSE,0,nullptr,folder,&si,&pi)){
+                    AllowSetForegroundWindow(pi.dwProcessId);
+                    CloseHandle(pi.hThread);CloseHandle(pi.hProcess);
+                    clear();return;
+                }
+            }
+        }
+        panelError=true;show();
+    }
     void commit(int index){
         if(!ctx||index<0||index>=search.count)return;
-        auto edit=new Edit(ctx,search.at(index).text);
+        if(search.view==Search::Maker){openMaker();return;}
+        wchar_t chosen[514]={};int n=0;
+        auto s=search.at(index).text;
+        for(auto p=s;*p;p++){
+            if(*p=='\n'&&(p==s||p[-1]!='\r'))chosen[n++]='\r';
+            chosen[n++]=*p;
+        }
+        auto edit=new Edit(ctx,chosen);
         if(!edit)return;
         HRESULT hr=edit->run(id);edit->Release();
-        if(SUCCEEDED(hr)){search.remember(index);clear();}else if(ctx){failed=true;show();}
+        if(SUCCEEDED(hr)){
+            if(search.record&&PersonalList::write(L"recent",chosen,false))notifyPanel();
+            clear();
+        }else if(ctx){failed=true;show();}
     }
     int px(int v) const {return MulDiv(v,dpi,96);}
     void show() {
@@ -405,7 +508,7 @@ struct Service final:ProcessorEx,ITfKeyEventSink,ITfThreadMgrEventSink,Lifetime 
         }
         dpi=parent?(int)GetDpiForWindow(parent):96;if(dpi<48)dpi=96;
         MONITORINFO mi{sizeof(mi)};GetMonitorInfoW(MonitorFromRect(&r,MONITOR_DEFAULTTONEAREST),&mi);
-        int w=px(368),h=px(72+39*(search.count?pageSize:1));
+        int w=px(368),h=px(105+39*(search.count?pageSize:1));
         int left=r.left,top=r.bottom+px(4);
         if(left+w>mi.rcWork.right)left=mi.rcWork.right-w;
         if(left<mi.rcWork.left)left=mi.rcWork.left;
@@ -444,12 +547,15 @@ struct Service final:ProcessorEx,ITfKeyEventSink,ITfThreadMgrEventSink,Lifetime 
         fill(full,RGB(186,193,228));InflateRect(&full,-1,-1);fill(full,RGB(255,255,255));
         const wchar_t* ui=L"Microsoft YaHei UI";
         wchar_t digits[48]={};wchar_t word[33]={};
-        for(int i=0;i<search.length;i++)word[i]=search.code[i];
+        if(search.view==Search::Stars)wcscpy(word,L"我的收藏");
+        else if(search.view==Search::Recent)wcscpy(word,L"最近使用");
+        else for(int i=0;i<search.length;i++)word[i]=search.code[i];
         text(word,14,0,168,40,18,accent,L"Segoe UI");
         text(search.flypy?L"小鹤":L"全拼",187,0,49,40,13,accent,ui);
         swprintf(digits,48,L"%d / %d",search.count?search.first()/pageSize+1:0,(search.count+pageSize-1)/pageSize);
         text(digits,245,0,78,40,13,dim,ui);text(L"‹    ›",320,0,47,40,20,accent,L"Segoe UI");
-        if(!search.count)text(L"没有匹配项，试试 kaixin 或 ym",15,40,330,38,14,dim,ui);
+        if(!search.count)text(search.view==Search::Stars?L"还没有收藏。按 F2 收藏选中的颜文字":
+            search.view==Search::Recent?L"还没有最近使用的颜文字":L"没有匹配项，试试 kaixin 或 ym",15,40,340,38,14,dim,ui);
         for(int row=0;row<pageSize && search.first()+row<search.count;row++){
             int idx=search.first()+row, y=40+39*row;
             auto item=search.at(idx);
@@ -463,12 +569,25 @@ struct Service final:ProcessorEx,ITfKeyEventSink,ITfThreadMgrEventSink,Lifetime 
                 flat[pos++]=*c==L'\n'?L'↵':*c;
             }
             text(flat,42,y,224,38,pos>17?14:18,dark,emoji?L"Segoe UI Emoji":L"Segoe UI");
-            text(item.label,273,y,85,38,13,dim,ui);
+            text(item.label,269,y,61,38,13,dim,ui);
+            if(search.view!=Search::Maker){
+                bool star=search.stars.contains(item.text);
+                text(star?L"♥":L"♡",334,y,25,38,18,star?RGB(220,70,129):dim,L"Segoe UI Symbol");
+            }
         }
         int bottom=40+39*(search.count?pageSize:1);
-        const wchar_t* hint=search.generated?(search.count==10?L"随机 10 个    1–5 选词    ← → 翻页    Tab 换一批":L"随机候选    1–5 选词    ← → 翻页    Tab 换一批"):
-            L"颜文字口袋 1.2    1–5 选词    ← → 翻页    Esc 取消";
-        text(failed?L"当前输入框未接受文字，Esc 取消":hint,13,bottom,348,31,12,failed?RGB(187,58,74):dim,ui);
+        fill({px(6),px(bottom),px(362),px(bottom+32)},RGB(246,247,255));
+        text(L"颜文字口袋 1.3",14,bottom,118,32,13,dim,ui);
+        text(L"收藏",146,bottom,54,32,14,search.view==Search::Stars?dark:accent,ui);
+        text(L"最近",218,bottom,54,32,14,search.view==Search::Recent?dark:accent,ui);
+        text(L"生成器",289,bottom,68,32,14,accent,ui);
+        const wchar_t* hint=panelError?L"请从托盘打开面板，或在面板中更新输入法":
+            listError?L"暂时无法更新收藏，请稍后重试":
+            failed?L"当前输入框未接受文字，Esc 取消":
+            search.view==Search::Maker?L"空格打开生成器    Esc 取消":
+            search.generated?(search.count==10?L"随机 10 个    1–5 选词    Tab 换一批    F2 收藏":L"随机候选    1–5 选词    Tab 换一批    F2 收藏"):
+            L"1–5 选词    ← → 翻页    F2 收藏 / 取消    Esc 关闭";
+        text(hint,13,bottom+32,348,31,12,failed||panelError||listError?RGB(187,58,74):dim,ui);
         BitBlt(out,0,0,full.right+1,full.bottom+1,dc,0,0,SRCCOPY);
         SelectObject(dc,prior);DeleteObject(bm);DeleteDC(dc);EndPaint(hwnd,&ps);
     }
@@ -487,7 +606,20 @@ struct Service final:ProcessorEx,ITfKeyEventSink,ITfThreadMgrEventSink,Lifetime 
         case WM_LBUTTONUP:{
             int x=MulDiv(LOWORD(lp),96,self->dpi),y=MulDiv(HIWORD(lp),96,self->dpi);
             self->AddRef();
-            if(y>=40&&y<235)self->commit(self->search.first()+(y-40)/39);
+            int bottom=40+39*(self->search.count?pageSize:1);
+            if(y>=bottom&&y<bottom+32){
+                if(x>=278)self->openMaker();
+                else if(x>=124){
+                    self->search.readLists();
+                    self->search.personal(x<200?Search::Stars:Search::Recent);
+                    self->failed=self->panelError=self->listError=false;
+                    self->show();
+                }
+            }else if(y>=40&&y<bottom){
+                int index=self->search.first()+(y-40)/39;
+                if(x>=325&&self->search.view!=Search::Maker)self->toggle(index);
+                else self->commit(index);
+            }
             else if(y<40&&x>=310){self->search.page(x<337?-1:1);InvalidateRect(hwnd,nullptr,FALSE);}
             self->Release();return 0;
         }

@@ -2,26 +2,22 @@
 
 使用 PowerShell 7、.NET Framework 4.8、Python 3.11。请从仓库根目录运行以下命令。构建和单元测试无需安装输入法。
 
-## 桌面程序
-
-```powershell
-pwsh -NoProfile -File ./源码/build.ps1 -Test
-pwsh -NoProfile -File ./源码/build.ps1
-```
-
-测试文件写入独立临时目录。若正式程序正在运行，请先从托盘退出，或加 `-Stage` 生成 `颜文字口袋.next.exe`。正常构建会把词库、拼音索引、图标、许可嵌入根目录的 `颜文字口袋.exe`。
-
-桌面交互测试使用独立窗口验证置顶、失焦、连续选取、搜索与翻页状态、快捷键和关闭按钮。测试跳过系统剪贴板写入和模拟按键，只检查自动粘贴前的目标与焦点。若测试窗口无法取得前台焦点，会输出 `SKIP`。
-
-## 独立输入法
+## 构建一体版
 
 ```powershell
 $kit = Join-Path $env:TEMP 'KaoPocket-TSF-tools'
 python -m pip install --target $kit --only-binary=:all: ziglang==0.13.0 pypinyin==0.53.0
 pwsh -NoProfile -File ./输入法/源码/build.ps1 -Kit $kit
+$env:KAOPOCKET_TEST_KIT = $kit
+pwsh -NoProfile -File ./源码/build.ps1 -Test -Kit $kit
+pwsh -NoProfile -File ./源码/build.ps1 -Kit $kit
 ```
 
-构建脚本用 Python 生成索引，调用 Zig 附带的 C++ 编译器编译两种架构的 DLL，并通过测试后将它们嵌入 `输入法/安装或卸载颜文字输入法.exe`。没有安装步骤。修改词库后请先构建输入法，再构建桌面版，两端使用相同的词条顺序和编码。桌面版把 `源码/catalog.gz` 和 `源码/codes.txt` 一起嵌入，必须同步重建。
+输入法脚本用 Python 生成索引，再调用 Zig 编译并测试两种架构的 DLL。面板脚本将它们压缩后与词库、拼音索引、图标和许可一起嵌入根目录的 `颜文字口袋.exe`。构建不会安装输入法。修改词库后务必按以上顺序重建。正式程序正在运行时，可在最后一条命令加 `-Stage` 生成 `颜文字口袋.next.exe`。
+
+设置 `KAOPOCKET_TEST_KIT` 后，面板测试会用上一步生成的两个测试程序验证旧文件迁移、双向读写、关闭记录和 48 条上限。测试使用临时目录和专用注册表项 `HKCU\Software\KaoPocket\TestLibrary13`，请串行执行。仅测试面板时可省略该环境变量，直接运行 `pwsh -NoProfile -File ./源码/build.ps1 -Test`。
+
+面板测试检查置顶、失焦、连续选取、搜索、翻页、快捷键、生成器消息和关闭按钮，跳过系统剪贴板写入和模拟按键。无法取得前台焦点时会输出 `SKIP`。
 
 - `源码/faces.tsv` 每行保存转义后的原文、上游分类、原始标签、读音和额外中文别名。顺序决定相同优先级内的候选顺序。
 - `源码/picker.tsv` 收录 [kaomoji-picker-mcp](https://github.com/zyeonheenim/kaomoji-picker-mcp) 1.0.2 主库 22,364 条和动物 1,306 条。保留分类、符号标签和原文，过滤方向控制符等不可见字符。来源和许可随包分发。若有上游源码副本，可运行 `python 输入法/源码/import_picker.py 上游目录/src 新快照.tsv` 在本地复核，不执行上游脚本。当前快照的 SHA-256 为 `ed65afbfdb4dc94d1f144b30c44ba1e57d4b36dbddf86eb1271f86d14707b37f`。
@@ -31,7 +27,7 @@ pwsh -NoProfile -File ./输入法/源码/build.ps1 -Kit $kit
 - `输入法/源码/dictionary.py` 按音节生成全拼和双拼，附加简拼。索引里的 `@` 表示小鹤专用编码，实际输入时不用打。
 - `源码/poses.tsv` 同时供桌面复杂生成器和输入法使用。每行动作依次写名称、框内手的位置（L、R 或 -）、11 个部件、五官组合和脸颊组合，列间用制表符，选项之间用竖线。五官用空格分隔左右眼和中间的嘴，左右脸颊用逗号分隔。修改后重新构建两端。生成索引时会检查组合去重和 UTF-16 长度。
 - `verify.cpp` 使用模拟文本服务上下文加载实际 DLL，验证索引、选词和上屏。另在全拼和小鹤模式各生成 1,500 批，检查同批及相邻批去重、翻页稳定、主题匹配、最近选词排序与示例。测试不会操作用户聊天窗口。
-- 安装后可执行临时工具目录 `bin` 下的 `status64.exe` 和 `status32.exe` 核对 TSF 注册状态。1.2 使用独立的 CLSID、语言配置、候选窗口类和 `KaoTip12-32.dll`、`KaoTip12-64.dll`。从 1.0 或 1.1 升级时先启用新输入项，再停用当前用户的旧输入项。旧组件可能仍驻留在已打开的程序里。可通过 `class=d79ffebd` 确认已启用 1.2。
+- 安装后可执行临时工具目录 `bin` 下的 `status64.exe` 和 `status32.exe` 核对 TSF 注册状态。1.3 使用独立的 CLSID、语言配置、候选窗口类、`KaoTip13-32.dll` 和 `KaoTip13-64.dll`。安装时将同一程序复制为 `KaoPocket13.exe`，供输入法在托盘退出时按需打开生成器。升级时先启用新输入项，再停用当前用户的旧输入项。旧组件可能仍驻留在已打开的程序里。可通过 `class=400ff529` 确认已启用 1.3。
 
 ## 可选的真实上屏测试
 
@@ -52,6 +48,6 @@ foreach ($arch in 'x86_64','x86') {
 
 默认方案测试 `weiqu`。若本机开启小鹤双拼，测试会连续输入 `wwqu` 和 `weiqu`，检查最终文本是否恰好为两个 `(◞‸◟)`。
 
-随后输入 `suiji`，用 Tab 换一批、Page Down 翻页、5 选中第十项。小鹤模式还会用 `svji` 和空格选中首项。还检查 `suijikaixin`、小鹤模式的 `svjimcmc` 以及 `tutu`。随机结果必须来自对应的动作组合，兔兔必须匹配词库首选。
+测试还会检查 F2 收藏、从收藏和最近选词。随后输入 `suiji`，用 Tab 换一批、Page Down 翻页、5 选中第十项。小鹤模式还会用 `svji` 和空格选中首项。还检查 `suijikaixin`、小鹤模式的 `svjimcmc` 以及 `tutu`。随机结果必须来自对应的动作组合，兔兔必须匹配词库首选。
 
-隔离测试桌面没有前台键盘分发时，可显式加 `--direct-sink`。该选项把测试按键直接交给已安装的输入服务，检查当前线程的 1.2 候选窗口和 RichEdit 上屏结果。它不验证系统前台按键分发，默认测试也不会自动切到这个模式。
+隔离测试桌面没有前台键盘分发时，可显式加 `--direct-sink`。该选项把测试按键直接交给已安装的输入服务，检查当前线程的 1.3 候选窗口和 RichEdit 上屏结果。它不验证系统前台按键分发，默认测试也不会自动切到这个模式。

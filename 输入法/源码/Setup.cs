@@ -9,9 +9,9 @@ using System.Runtime.InteropServices;
 using System.Linq;
 using Microsoft.Win32;
 
-[assembly:AssemblyTitle("颜文字口袋输入法安装与卸载")]
-[assembly:AssemblyProduct("颜文字口袋输入法")]
-[assembly:AssemblyVersion("1.2.0.0")]
+[assembly:AssemblyTitle("颜文字口袋 · KaoPocket")]
+[assembly:AssemblyProduct("颜文字口袋")]
+[assembly:AssemblyVersion("1.3.0.0")]
 internal static class Setup {
     const string Name="颜文字口袋输入法";
     // A running application can retain the old in-process service even after
@@ -22,9 +22,12 @@ internal static class Setup {
     const string PreviousCls="{E7C52C38-7855-4DE7-913D-DE3848AF7D06}";
     const string PreviousInput="0x0804:"+PreviousCls+"{C09D7139-8C3F-4052-9445-469DADE7D102}";
     const string PreviousSeparate="0x040f:"+PreviousCls+"{3162D0A0-F853-4BCE-A3B3-FE13DC5678DA}";
-    const string Cls="{D79FFEBD-9829-4F17-987D-948106A07161}";
-    const string InputId="0x0804:"+Cls+"{DA238B16-13ED-44BC-95EC-27E727486A40}";
-    const string SeparateGuid="{CB5EF84F-578A-4710-9E22-50CB97C84760}";
+    const string V12Cls="{D79FFEBD-9829-4F17-987D-948106A07161}";
+    const string V12Input="0x0804:"+V12Cls+"{DA238B16-13ED-44BC-95EC-27E727486A40}";
+    const string V12Separate="0x040f:"+V12Cls+"{CB5EF84F-578A-4710-9E22-50CB97C84760}";
+    const string Cls="{400FF529-5A0B-4455-8973-3700197123D1}";
+    const string InputId="0x0804:"+Cls+"{735F1BBB-EEE5-45DD-A6F6-DA4C8F772171}";
+    const string SeparateGuid="{AAE9DCA0-1FAD-4FA3-8142-5B0021834C09}";
     const string SeparateId="0x040f:"+Cls+SeparateGuid;
     const string ProfileKey=@"SOFTWARE\Microsoft\CTF\TIP\"+Cls+@"\LanguageProfile\";
     const string SeparateKey=ProfileKey+@"0x0000040f\"+SeparateGuid;
@@ -72,7 +75,7 @@ internal static class Setup {
     static void UseProfile(bool separate){
         string chosen=separate?SeparateId:InputId,old=separate?InputId:SeparateId;
         bool already=Listed(chosen);
-        var previous=new[]{old,PreviousInput,PreviousSeparate,LegacyInput,LegacySeparate}.Where(Listed).ToArray();
+        var previous=new[]{old,V12Input,V12Separate,PreviousInput,PreviousSeparate,LegacyInput,LegacySeparate}.Where(Listed).ToArray();
         try{
             if(!InstallLayoutOrTip(chosen,0)||!Listed(chosen))
                 throw new Exception("未能启用新版输入法。");
@@ -93,10 +96,12 @@ internal static class Setup {
     static extern bool InstallLayoutOrTip(string id, uint flags);
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
     static extern bool MoveFileEx(string name,string dest,uint flags);
-    static string FileOf(int bits) {return Path.Combine(Root,"KaoTip12-"+bits+".dll");}
+    static string FileOf(int bits) {return Path.Combine(Root,bits==0?"KaoPocket13.exe":"KaoTip13-"+bits+".dll");}
     static byte[] Bytes(int bits) {
+        if(bits==0)return File.ReadAllBytes(Application.ExecutablePath);
         using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("tip"+bits))
-        using(var buf=new MemoryStream()){stream.CopyTo(buf);return buf.ToArray();}
+        using(var zip=new System.IO.Compression.GZipStream(stream,System.IO.Compression.CompressionMode.Decompress))
+        using(var buf=new MemoryStream()){zip.CopyTo(buf);return buf.ToArray();}
     }
     static bool Registered(int bits) {
         using(var root=RegistryKey.OpenBaseKey(RegistryHive.LocalMachine,bits==64?RegistryView.Registry64:RegistryView.Registry32))
@@ -107,7 +112,7 @@ internal static class Setup {
             return true;
         }
     }
-    static bool Installed() {return Registered(64)&&Registered(32)&&File.Exists(FileOf(32))&&File.Exists(FileOf(64));}
+    internal static bool Installed() {return File.Exists(FileOf(0))&&Registered(64)&&Registered(32)&&File.Exists(FileOf(32))&&File.Exists(FileOf(64));}
     static bool Current(int bits){return File.Exists(FileOf(bits))&&File.ReadAllBytes(FileOf(bits)).SequenceEqual(Bytes(bits));}
     static void Register(int bits,bool remove) {
         string path=FileOf(bits);
@@ -130,10 +135,10 @@ internal static class Setup {
     static void CheckFolder(){
         if(!Directory.Exists(Root))return;
         if((File.GetAttributes(Root)&FileAttributes.ReparsePoint)!=0)throw new Exception("安装目录不能是链接。");
-        foreach(int b in new[]{64,32}){
+        foreach(int b in new[]{64,32,0}){
             if(File.Exists(FileOf(b))&&((File.GetAttributes(FileOf(b))&FileAttributes.ReparsePoint)!=0 ||
                !Current(b)))throw new Exception("检测到其他文件，未覆盖。");
-            Registered(b);
+            if(b!=0)Registered(b);
         }
     }
     static void Machine(bool remove,bool separate) {
@@ -143,7 +148,7 @@ internal static class Setup {
         if(remove){
             RegisterSeparate(false);
             foreach(int b in new[]{64,32})if(Registered(b))Register(b,true);
-            foreach(int b in new[]{64,32})RemoveFile(b);
+            foreach(int b in new[]{64,32,0})RemoveFile(b);
             if(Directory.Exists(Root)&&Directory.GetFileSystemEntries(Root).Length==0)Directory.Delete(Root);
             return;
         }
@@ -152,17 +157,18 @@ internal static class Setup {
             return;
         }
         Directory.CreateDirectory(Root);
-        bool had32=Registered(32),had64=Registered(64);
+        bool had32=Registered(32),had64=Registered(64),hadPanel=File.Exists(FileOf(0));
         try {
-            foreach(int b in new[]{32,64}){
+            foreach(int b in new[]{0,32,64}){
                 if(!File.Exists(FileOf(b)))using(var f=new FileStream(FileOf(b),FileMode.CreateNew,FileAccess.Write)){
                     var buf=Bytes(b);f.Write(buf,0,buf.Length);
                 }
-                Register(b,false);
+                if(b!=0)Register(b,false);
             }
             if(!Installed())throw new Exception("未能验证注册结果。");
             if(separate)RegisterSeparate(true);
         } catch {
+            if(!hadPanel&&File.Exists(FileOf(0)))RemoveFile(0);
             foreach(int b in new[]{64,32})if(!(b==64?had64:had32)&&File.Exists(FileOf(b))){
                 if(Registered(b))Register(b,true);
                 RemoveFile(b);
@@ -175,12 +181,11 @@ internal static class Setup {
             Verb="runas",UseShellExecute=true,WorkingDirectory=Environment.SystemDirectory};
         using(var p=Process.Start(start)){p.WaitForExit();return p.ExitCode;}
     }
-    [STAThread]
-    static int Main(string[] args) {
+    internal static int Run(string[] args) {
         bool quiet=args.Contains("--quiet"),remove=args.Contains("--remove");
         try {
             if(!Environment.Is64BitOperatingSystem)throw new Exception("此安装包适用于 64 位 Windows。");
-            bool separate=args.Contains("--separate")||(!args.Contains("--chinese")&&(Listed(SeparateId)||Listed(PreviousSeparate)||Listed(LegacySeparate)));
+            bool separate=args.Contains("--separate")||(!args.Contains("--chinese")&&(Listed(SeparateId)||Listed(V12Separate)||Listed(PreviousSeparate)||Listed(LegacySeparate)));
             if(args.Contains("--machine")){Machine(remove,separate);return 0;}
             if(args.Contains("--check"))return Installed()?0:10;
             if(!args.Contains("--install")&&!remove) {
@@ -207,18 +212,19 @@ internal static class Setup {
                     done=true;
                 }finally{if(!done && Installed())foreach(string tip in active)InstallLayoutOrTip(tip,0);}
             }else{
-                if(!Installed()||!Current(32)||!Current(64)||(separate&&!SeparateRegistered())){
+                if(!Installed()||!Current(0)||!Current(32)||!Current(64)||(separate&&!SeparateRegistered())){
                     int code=Elevate(false,quiet,separate);if(code!=0)return code;
                 }
-                if(!Installed()||!Current(32)||!Current(64))
+                if(!Installed()||!Current(0)||!Current(32)||!Current(64))
                     throw new Exception("输入法文件或注册信息与安装包不一致，请重新安装。");
+                new SharedLists(Program.DataFolder);
                 UseProfile(separate);
             }
             if(!quiet){
                 string how=separate?"用左 Alt + Shift 切换到冰岛语分组的「颜文字口袋」。":
                     "用 Win + 空格选择「颜文字口袋」。";
                 MessageBox.Show(remove?"已卸载。正在使用的组件可能需要重启后清理。":
-                    how+"输入 suijikaixin 试试随机开心，小鹤双拼可用 svjikdxb。\n\n已打开的应用可能还在使用旧版。如果看不到随机候选，请保存工作，完全退出该应用后再打开。",Name);
+                    how+"按 F2 收藏候选，点击候选栏的「生成器」打开面板。\n\n已打开的应用可能还在使用旧版。如果看不到生成器入口，请保存工作，完全退出该应用后再打开。",Name);
             }
             return 0;
         }catch(Win32Exception e){

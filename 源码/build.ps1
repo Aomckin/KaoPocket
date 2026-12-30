@@ -1,4 +1,4 @@
-param([switch]$Test,[switch]$Stage)
+param([switch]$Test,[switch]$Stage,[string]$Kit=(Join-Path $env:TEMP 'KaoPocket-TSF-tools'))
 $ErrorActionPreference='Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $compiler=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
@@ -36,7 +36,7 @@ $g.Dispose()
 $blue.Dispose()
 $pen.Dispose()
 $bitmap.Dispose()
-$options=@('/nologo','/optimize+','/codepage:65001','/platform:anycpu','/utf8output',"/win32icon:$ico","/resource:$image,cat",
+$options=@('/nologo','/optimize+','/codepage:65001','/platform:x64','/utf8output',"/win32icon:$ico","/resource:$image,cat",
  '/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/resource:catalog.gz,catalog','/resource:codes.txt,codes','/resource:poses.tsv,poses',
  '/resource:categories.txt,categories','/resource:..\LICENSE-picker.txt,picker','/resource:..\LICENSE-kaomojiya.txt,kaomojiya','/resource:..\NOTICE-picker.txt,notice','/resource:..\LICENSE-kaomojikan.txt,license')
 if($Test){
@@ -44,8 +44,19 @@ if($Test){
     $options+=@('/target:exe','/define:TEST')
 }else{
     $options+='/target:winexe'
+    foreach($bits in 32,64){
+        $dll=Join-Path $Kit "bin/KaoTip$bits.dll"
+        if(!(Test-Path -LiteralPath $dll)){throw '请先运行输入法源码下的 build.ps1，再构建一体版。'}
+        $packed=Join-Path $work "tip$bits.gz"
+        $stream=[IO.File]::Create($packed)
+        try{
+            $zip=[IO.Compression.GZipStream]::new($stream,[IO.Compression.CompressionLevel]::Optimal)
+            try{$bytes=[IO.File]::ReadAllBytes($dll);$zip.Write($bytes,0,$bytes.Length)}finally{$zip.Dispose()}
+        }finally{$stream.Dispose()}
+        $options+="/resource:$packed,tip$bits"
+    }
 }
-& $compiler @options "/out:$out" Library.cs Native.cs Tiles.cs Pocket.cs Program.cs
+& $compiler @options "/out:$out" Library.cs SharedLists.cs Native.cs Tiles.cs Pocket.cs Program.cs "..\输入法\源码\Setup.cs"
 if($LASTEXITCODE){throw "编译失败 $LASTEXITCODE"}
 if($Test){
     Write-Output $work

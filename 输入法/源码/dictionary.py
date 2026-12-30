@@ -147,7 +147,10 @@ with Path(sys.argv[1]).open('w',encoding='utf-8',newline='\n') as f:
     print('static const Entry entries[] = {',file=f)
     for value,title in faces:
         print('{'+quote(value.replace('\n','\r\n'))+','+quote(title)+'},',file=f)
-    print('};\nstatic const unsigned short hits[] = {',file=f)
+    # Match the ordinal UTF-16 comparison used by wcscmp in Windows.
+    order=sorted(range(len(faces)),key=lambda n:faces[n][0].replace('\n','\r\n').encode('utf-16-be'))
+    print('};\nstatic const unsigned short byText[]={'+','.join(map(str,order))+'};',file=f)
+    print('static const unsigned short hits[] = {',file=f)
     start=0
     offsets=[]
     for order in postings:

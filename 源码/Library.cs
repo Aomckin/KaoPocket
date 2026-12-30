@@ -59,7 +59,9 @@ internal sealed class Library {
         }
         ids.Add(id);return ids.ToArray();
     }
-    internal Library(string folder) {
+    readonly SharedLists shared;
+    internal Library(string folder,SharedLists sharedLists=null) {
+        shared=sharedLists;
         Folder=folder;
         foreach(string line in Lines("categories")){
             var words=Words(line);
@@ -97,8 +99,8 @@ internal sealed class Library {
                 ByText[text]=new Face(text,original.Title,original.Search,original.Categories){Grade=original.Grade};
             }
         }
-        ReadList("stars",Stars);
-        ReadList("recent",Recent);
+        if(shared==null){ReadList("stars",Stars);ReadList("recent",Recent);}
+        else RefreshLists();
     }
     internal Face Get(string text) {
         Face known;
@@ -133,12 +135,26 @@ internal sealed class Library {
         } catch (IOException) {return false;}
         catch (UnauthorizedAccessException) {return false;}
     }
+    bool RefreshList(string name,List<Face> list){
+        var items=shared.Read(name);
+        if(items==null||items.SequenceEqual(list.Select(f=>f.Text),StringComparer.Ordinal))return false;
+        list.Clear();
+        foreach(var item in items)if(item.Length>0&&item.Length<=256)list.Add(Get(item));
+        return true;
+    }
+    internal bool RefreshLists(){
+        return shared!=null&&(RefreshList("stars",Stars)|RefreshList("recent",Recent));
+    }
+    internal bool RecordRecent=true;
     internal bool Starred(Face f) { return Stars.Exists(x=>x.Text==f.Text); }
     internal bool Toggle(Face f) {
+        if(shared!=null){bool ok=shared.Change("stars",f.Text);RefreshLists();return ok;}
         if (Stars.RemoveAll(x=>x.Text==f.Text)==0) Stars.Insert(0,f);
         return Save("stars",string.Join("\n",Stars.Select(x=>Escape(x.Text))));
     }
     internal bool Used(Face f) {
+        if(!RecordRecent)return true;
+        if(shared!=null){bool ok=shared.Change("recent",f.Text);RefreshLists();return ok;}
         Recent.RemoveAll(x=>x.Text==f.Text);
         Recent.Insert(0,f);
         if(Recent.Count>48) Recent.RemoveRange(48,Recent.Count-48);

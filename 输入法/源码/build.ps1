@@ -23,8 +23,4 @@ foreach($bits in @(64,32)){
     & $zig c++ -target "$arch-windows-gnu" @flags status.cpp -o "$out\status$bits.exe"
     if($LASTEXITCODE){throw '检测工具编译失败'}
 }
-$compiler=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-$setup=Join-Path (Split-Path $PSScriptRoot -Parent) '安装或卸载颜文字输入法.exe'
-& $compiler /target:winexe /nologo /optimize+ /platform:x64 /codepage:65001 /r:System.Windows.Forms.dll "/resource:$out\KaoTip64.dll,tip64" "/resource:$out\KaoTip32.dll,tip32" "/resource:..\..\LICENSE-kaomojikan.txt,license" "/resource:..\..\LICENSE-kaomojiya.txt,kaomojiya" "/resource:..\..\LICENSE-picker.txt,picker" "/resource:..\..\NOTICE-picker.txt,notice" "/out:$setup" Setup.cs
-if($LASTEXITCODE){throw '安装程序编译失败'}
-Get-Item -LiteralPath $setup | Select-Object FullName,Length
+Get-Item -LiteralPath "$out\KaoTip64.dll","$out\KaoTip32.dll" | Select-Object Name,Length

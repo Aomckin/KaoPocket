@@ -7,6 +7,7 @@ using System.Text;
 using System.Diagnostics;
 
 static class Program {
+    internal static readonly string DataFolder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"KaoPocket");
     [STAThread]
     static int Main(string[] args) {
         Native.SetProcessDPIAware();
@@ -15,16 +16,19 @@ static class Program {
 #if TEST
         try{return Test(args[0]);}catch(Exception error){Console.WriteLine("FAIL "+error.Message);return 1;}
 #else
+        if(args.Any(a=>new[]{"--setup","--install","--remove","--machine","--check"}.Contains(a)))return Setup.Run(args);
+        bool generator=args.Contains("--generator");
         bool first;
         using(var singleton=new Mutex(true,@"Local\KaoPocket.67af253c",out first)) {
             if(!first) {
                 IntPtr h=Native.FindWindow(null,Pocket.Caption);
-                if(h!=IntPtr.Zero)Native.PostMessage(h,0x8001,IntPtr.Zero,IntPtr.Zero);
+                if(h!=IntPtr.Zero)Native.PostMessage(h,generator?0x8003:0x8001,IntPtr.Zero,IntPtr.Zero);
                 return 0;
             }
-            var folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"KaoPocket");
-            using(var window=new Pocket(new Library(folder),false)){
-                if(args.Contains("--tray"))window.Warn("已在托盘运行，按 "+window.Shortcut+" 打开。");
+            var folder=DataFolder;
+            using(var window=new Pocket(new Library(folder,new SharedLists(folder)),false)){
+                if(generator)window.OpenGenerator();
+                else if(args.Contains("--tray"))window.Warn("已在托盘运行，按 "+window.Shortcut+" 打开。");
                 else window.Popup(false);
                 Application.Run();
             }
@@ -34,7 +38,34 @@ static class Program {
     }
 #if TEST
     static void Check(bool value,string title){if(!value)throw new Exception(title);}
+    static void CheckShared(string folder,string kit){
+        const string key=@"Software\KaoPocket\TestLibrary13";
+        const string sample="(◞‸◟)\\\n♡";
+        var own=Microsoft.Win32.Registry.CurrentUser;
+        foreach(string arch in new[]{"x86","x86_64"}){
+            if(own.OpenSubKey(key)!=null)throw new Exception("TestLibrary13 already in use");
+            try{
+                File.WriteAllLines(Path.Combine(folder,"stars.txt"),new[]{Library.Escape(sample),Library.Escape(sample)});
+                var store=new SharedLists(folder,key);
+                var db=new Library(folder,store);
+                Check(db.Stars.Single().Text==sample&&db.Recent.Count==0,"migration");
+                var start=new ProcessStartInfo(Path.Combine(kit,"bin","test"+arch+".exe"),"--bridge"){UseShellExecute=false};
+                start.EnvironmentVariables["KAOPOCKET_TEST_LIBRARY"]="1";
+                using(var p=Process.Start(start)){p.WaitForExit();Check(p.ExitCode==0,"native bridge");}
+                Check(db.Toggle(db.Get(sample))&&db.Stars.Single().Text=="(*ˊᵕˋ)(˘ω˘)♡","concurrent changes");
+                Check(db.Recent.Single().Text==sample,"native recent");
+                db.RecordRecent=false;
+                Check(db.Used(db.Stars[0])&&db.Recent.Single().Text==sample,"opt out");
+                for(int i=0;i<50;i++)Check(store.Change("recent","("+i+")"),"write");
+                var again=new SharedLists(folder,key);
+                Check(again.Read("stars").Single()==db.Stars[0].Text&&again.Read("recent").Length==48,"reopen");
+                Console.WriteLine("PASS shared lists "+arch);
+            }finally{own.DeleteSubKey(key,false);}
+        }
+    }
     static int Test(string folder) {
+        string kit=Environment.GetEnvironmentVariable("KAOPOCKET_TEST_KIT");
+        if(!String.IsNullOrEmpty(kit))CheckShared(Directory.CreateDirectory(Path.Combine(folder,"bridge")).FullName,kit);
         Directory.CreateDirectory(folder);
         var timer=Stopwatch.StartNew();
         var db=new Library(folder);

@@ -1,5 +1,6 @@
 // Exercise only the current test thread. Never send input to the desktop.
 #include "KaoTip.cpp"
+#include "test_lists.h"
 #include "test_profile.h"
 #include <richedit.h>
 static void drain(){
@@ -11,6 +12,7 @@ static void drain(){
 }
 #define STEP(x) do{HRESULT status=(x);if(FAILED(status)){printf("FAIL at %d result=%08lx\n",__LINE__,status);return 1;}}while(0)
 int main(int argc,char** argv){
+    TestLists isolated;if(!isolated.isolated)return 4;
     bool directSink=argc==2&&!strcmp(argv[1],"--direct-sink");
     setbuf(stdout,nullptr);
     puts("Starting test editor");
@@ -118,6 +120,13 @@ int main(int argc,char** argv){
             Search rabbit;rabbit.flypy=mode==1;
             for(auto p="tutu";*p;++p)rabbit.type(*p);
             ok=ok&&rabbit.count>50&&!wcscmp(text,rabbit.at(0).text);
+        }
+        if(ok){
+            SetWindowTextW(edit,L"");
+            isolated.reset();
+            ok=type("WEIQU")&&press(VK_F2)&&press(VK_ESCAPE)&&type("SHOUCANG ")&&type("ZUIJIN ");
+            ok=ok&&GetWindowTextW(edit,text,80)>0&&!wcscmp(text,L"(◞‸◟)(◞‸◟)");
+            printf("Shared favorites and recent passed=%d\n",ok);
         }
         if(sink){sink->OnSetFocus(FALSE);sink->Release();}
         printf("Random candidates: suiji + Tab + PgDn + 5, flypy=%lu, passed=%d\n",mode,ok);
