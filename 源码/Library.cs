@@ -7,8 +7,9 @@ using System.Linq;
 
 internal sealed class Face {
     internal string Text, Title, Search, Flat;
-    internal int Categories;
-    internal Face(string text, string title, string search, int categories) {
+    internal ulong Categories;
+    internal int Grade;
+    internal Face(string text, string title, string search, ulong categories) {
         Text = text;
         Title = title;
         Flat = Library.Fold(text);
@@ -23,8 +24,8 @@ internal sealed class Library {
     internal readonly Dictionary<string, Face> ByText = new Dictionary<string, Face>(StringComparer.Ordinal);
     internal readonly List<Face> Stars = new List<Face>(), Recent = new List<Face>();
     internal readonly string Folder;
-    internal bool Flypy;
-    readonly Dictionary<string,string> pinyin=new Dictionary<string,string>();
+    internal bool Flypy,Remember=true;
+    readonly Dictionary<string,int[]> pinyin=new Dictionary<string,int[]>();
     internal static string Fold(string value) {
         return String.Concat(value.ToLowerInvariant().Where(c => !Char.IsWhiteSpace(c)));
     }
@@ -45,44 +46,69 @@ internal sealed class Library {
         }
         return sb.ToString();
     }
+    internal const int Featured=6;
+    internal static readonly string[] Grades={"简约","日常","精致","华丽","字符画"};
+    readonly Dictionary<string,int> moods=new Dictionary<string,int>();
+    static int[] ParseIds(string line) {
+        // Avoid allocating one string per candidate in a large category.
+        var ids=new List<int>();
+        int id=0;
+        foreach(char c in line){
+            if(c==','){ids.Add(id);id=0;}
+            else id=checked(id*10+c-'0');
+        }
+        ids.Add(id);return ids.ToArray();
+    }
     internal Library(string folder) {
-        Folder = folder;
-        var tags = Lines("tags").ToDictionary(s=>Words(s)[0], s=>s);
-        var groups = Lines("categories").ToDictionary(s=>Words(s)[0], s=>s);
-        var indexes = new Dictionary<string,int>();
-        foreach (string line in Lines("categories")) {
-            var fields = Words(line);
-            indexes.Add(fields[0],Categories.Count);
-            Categories.Add(fields[1]);
+        Folder=folder;
+        foreach(string line in Lines("categories")){
+            var words=Words(line);
+            foreach(var word in words.Skip(1))
+                if(word.Length>=2&&!moods.ContainsKey(word))moods.Add(word,Categories.Count);
+            Categories.Add(words[1]);
         }
-        foreach (string line in Lines("faces")) {
-            var row = line.Split('\t');
-            string text = Unescape(row[0]);
-            if (Escape(text)!=row[0]) throw new InvalidDataException("词库转义错误");
-            var keywords = new List<string>{row[3]};
-            int mask = 0;
-            foreach (string slug in Words(row[1])) {
-                mask |= 1 << indexes[slug];
-                keywords.Add(groups[slug]);
+        using(var file=Assembly.GetExecutingAssembly().GetManifestResourceStream("catalog"))
+        using(var zip=new System.IO.Compression.GZipStream(file,System.IO.Compression.CompressionMode.Decompress))
+        using(var reader=new StreamReader(zip,Encoding.UTF8)){
+            var stats=Words(reader.ReadLine()).Select(int.Parse).ToArray();
+            if(stats[1]+1!=Categories.Count||stats[1]>=64)throw new InvalidDataException("分类索引不匹配");
+            int[] keywordIds=new int[stats[0]];
+            for(int i=0;i<stats[0];i++){
+                var r=reader.ReadLine().Split('\t');
+                string text=Unescape(r[0]);
+                var entry=new Face(text,r[1],"",ulong.Parse(r[2])){Grade=int.Parse(r[3])};
+                keywordIds[i]=int.Parse(r[4]);
+                All.Add(entry);ByText.Add(text,entry);
             }
-            foreach (string tag in Words(row[2])) keywords.Add(tags[tag]);
-            if(row[4]!="-") keywords.Add(row[4]);
-            string title = Words(keywords.Last())[row[4]=="-" ? 1 : 0];
-            var entry = new Face(text,title,string.Join(" ",keywords),mask);
-            ByText.Add(text,entry);
-            All.Add(entry);
-        }
-        if(All.Count!=1708 || tags.Count!=231 || groups.Count!=23) throw new InvalidDataException("词库不完整");
-        foreach(string row in Lines("codes")){
-            int pos=row.IndexOf(' ');
-            pinyin.Add(row.Substring(0,pos),row.Substring(pos+1));
+            string[] keywords=new string[int.Parse(reader.ReadLine())];
+            for(int n=0;n<keywords.Length;n++)keywords[n]=reader.ReadLine().ToLowerInvariant();
+            for(int n=0;n<All.Count;n++)All[n].Search=keywords[keywordIds[n]];
+            int[][] ids=new int[stats[2]][];
+            for(int n=0;n<ids.Length;n++)ids[n]=ParseIds(reader.ReadLine());
+            foreach(string row in Lines("codes")){
+                int pos=row.IndexOf(' ');
+                pinyin.Add(row.Substring(0,pos),ids[int.Parse(row.Substring(pos+1))]);
+            }
+            string alias;
+            while((alias=reader.ReadLine())!=null){
+                var r=alias.Split('\t');
+                var original=All[int.Parse(r[1])];
+                string text=Unescape(r[0]);
+                ByText[text]=new Face(text,original.Title,original.Search,original.Categories){Grade=original.Grade};
+            }
         }
         ReadList("stars",Stars);
         ReadList("recent",Recent);
     }
     internal Face Get(string text) {
         Face known;
-        return ByText.TryGetValue(text,out known) ? known : new Face(text,"我的创作","我的创作 自制 生成器",0);
+        if(ByText.TryGetValue(text,out known))return known;
+        int marks=text.Count(c=>char.GetUnicodeCategory(c)==System.Globalization.UnicodeCategory.NonSpacingMark||
+            char.GetUnicodeCategory(c)==System.Globalization.UnicodeCategory.EnclosingMark);
+        int deco=text.Count(c=>"♡♥★☆✧✿♪♬✶❀･ﾟ⋆°".Contains(c));
+        int grade=text.Contains("\n")?4:text.Length>21||marks>=4||deco>=5||text.Any(char.IsHighSurrogate)?3:
+            text.Length>13||marks>0||deco>=2?2:text.Length<=7&&deco==0&&!text.Any(c=>"｡๑˶ฅᐢ".Contains(c))?0:1;
+        return new Face(text,"我的创作","我的创作 自制 生成器 "+Grades[grade],0){Grade=grade};
     }
     internal string ReadSetting(string key) {
         try {return File.ReadAllText(Path.Combine(Folder,key+".txt"),Encoding.UTF8);}
@@ -93,7 +119,7 @@ internal sealed class Library {
         var seen = new HashSet<string>();
         foreach (string data in ReadSetting(key).Split(new[]{'\n','\r'},StringSplitOptions.RemoveEmptyEntries)) {
             string s=Unescape(data);
-            if (s.Length<=160 && seen.Add(s)) list.Add(Get(s));
+            if (s.Length<=256 && seen.Add(s)) list.Add(Get(s));
         }
     }
     internal bool Save(string key,string value) {
@@ -118,38 +144,48 @@ internal sealed class Library {
         if(Recent.Count>48) Recent.RemoveRange(48,Recent.Count-48);
         return Save("recent",string.Join("\n",Recent.Select(x=>Escape(x.Text))));
     }
-    internal List<Face> Find(int tab,int category,string query) {
+    internal List<Face> Find(int tab,int category,string query,int grade=0) {
         var src=tab==1?Stars:tab==2?Recent:All;
         var q=Fold(query);
+        if(q.Length==0&&category==0&&grade==0)return tab==0?src:new List<Face>(src);
         var tokens=query.ToLowerInvariant().Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
         var direct=new List<Face>();
-        var matched=new HashSet<string>();
+        var matched=new HashSet<Face>();
+        Func<Face,bool> fits=f=>(category==0||(f.Categories&(1UL<<category))!=0)&&(grade==0||f.Grade==grade-1||grade==Featured&&f.Search.Contains("精选"));
         if(q.Length>0 && q.All(c=>c>='a'&&c<='z')){
             foreach(var code in Flypy?new[]{"@"+q,q}:new[]{q}){
-                string ids;
+                int[] ids;
                 if(!pinyin.TryGetValue(code,out ids))continue;
-                foreach(string part in ids.Split(',')){
-                    var face=All[int.Parse(part)];
-                    if(category!=0&&(face.Categories&(1<<category))==0)continue;
-                    if(tab!=0&&!src.Any(f=>f.Text==face.Text))continue;
-                    if(matched.Add(face.Text))direct.Add(face);
+                foreach(int id in ids){
+                    var face=All[id];
+                    if(fits(face)&&(tab==0||src.Contains(face))&&matched.Add(face))direct.Add(face);
                 }
             }
         }
         var exact=new List<Face>();
         var result=new List<Face>();
         foreach (Face f in src) {
-            if(matched.Count>0 && matched.Contains(f.Text))continue;
-            if(category!=0 && (f.Categories & (1<<category))==0) continue;
-            if(q.Length==0) {result.Add(f);continue;}
-            if(f.Text==query || f.Title==query) {direct.Add(f);continue;}
-            if(f.Flat.Contains(q) || f.Title.Contains(q)) {exact.Add(f);continue;}
+            if(!fits(f)||(matched.Count>0&&matched.Contains(f)))continue;
+            if(q.Length==0){result.Add(f);continue;}
+            if(f.Text==query || f.Title==query){direct.Add(f);continue;}
+            if(f.Flat.Contains(q) || f.Title.Contains(q)){exact.Add(f);continue;}
             bool match=true;
-            foreach(string part in tokens) if(!f.Search.Contains(part) && !f.Flat.Contains(part)) { match=false;break; }
-            if(match) result.Add(f);
+            foreach(string part in tokens)if(!f.Search.Contains(part)&&!f.Flat.Contains(part)){match=false;break;}
+            if(match)result.Add(f);
         }
         direct.AddRange(exact);
         direct.AddRange(result);
+        if(q.Length>1&&direct.Count==0&&!q.All(c=>c>='a'&&c<='z')){
+            // Match longest phrases only after literal, combined and pinyin searches fail.
+            string phrase=q.Replace("不开心","难过").Replace("不高兴","难过")
+                .Replace("不难过","").Replace("不生气","").Replace("不害怕","");
+            var cue=moods.Where(x=>phrase.Contains(x.Key)).OrderByDescending(x=>x.Key.Length).FirstOrDefault();
+            if(cue.Value!=0)direct.AddRange(src.Where(f=>fits(f)&&(f.Categories&(1UL<<cue.Value))!=0));
+        }
+        if(tab==0&&q.Length>0&&Remember&&direct.Count>1){
+            var favorite=Recent.Concat(Stars).FirstOrDefault(f=>direct.Contains(f));
+            if(favorite!=null&&direct[0].Text!=query){direct.Remove(favorite);direct.Insert(0,favorite);}
+        }
         return direct;
     }
 }

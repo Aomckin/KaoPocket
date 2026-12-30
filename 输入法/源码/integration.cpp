@@ -97,14 +97,28 @@ int main(int argc,char** argv){
             if(!candidate||!IsWindowVisible(candidate))return false;
             if(!(lastChoice?(press(VK_TAB)&&press(VK_NEXT)&&press('5')):press(VK_SPACE)))return false;
             GetWindowTextW(edit,text,80);
-            for(auto& a:actions)for(unsigned i=0;i<a.expressionCount;i++)for(unsigned j=0;j<a.cheekCount;j++){
-                wchar_t value[64];
-                swprintf(value,64,L"%ls%ls%ls%ls%ls",a.left,a.cheeks[j].left,a.expressions[i],a.cheeks[j].right,a.right);
-                if(!wcscmp(text,value))return true;
+            Search query;query.flypy=mode==1;
+            for(auto p=code;*p;p++)query.type(*p-'A'+'a');
+            if(!query.generated||query.count!=10)return false;
+            for(auto& a:actions){
+                if(query.theme&&!(query.theme&(1u<<(&a-actions))))continue;
+                for(unsigned i=0;i<a.expressionCount;i++)for(unsigned j=0;j<a.cheekCount;j++){
+                    wchar_t value[64];
+                    swprintf(value,64,L"%ls%ls%ls%ls%ls",a.left,a.cheeks[j].left,a.expressions[i],a.cheeks[j].right,a.right);
+                    if(!wcscmp(text,value))return true;
+                }
             }
             return false;
         };
-        ok=ok&&randomChoice("SUIJI",true)&&(mode!=1||randomChoice("SVJI",false));
+        ok=ok&&randomChoice("SUIJI",true)&&randomChoice("SUIJIKAIXIN",true)
+            &&(mode!=1||(randomChoice("SVJI",false)&&randomChoice("SVJIMCMC",true)));
+        if(ok){
+            SetWindowTextW(edit,L"");
+            ok=type("TUTU ")&&GetWindowTextW(edit,text,80)>0;
+            Search rabbit;rabbit.flypy=mode==1;
+            for(auto p="tutu";*p;++p)rabbit.type(*p);
+            ok=ok&&rabbit.count>50&&!wcscmp(text,rabbit.at(0).text);
+        }
         if(sink){sink->OnSetFocus(FALSE);sink->Release();}
         printf("Random candidates: suiji + Tab + PgDn + 5, flypy=%lu, passed=%d\n",mode,ok);
     }

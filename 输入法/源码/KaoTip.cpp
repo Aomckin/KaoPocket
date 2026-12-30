@@ -20,19 +20,20 @@ struct ProcessorEx : ITfTextInputProcessor {
 static const GUID ProcessorExId={0x6e4e2102,0xf9cd,0x433d,{0xb4,0x96,0x30,0x3c,0xe0,0x3a,0x65,0x07}};
 extern "C" void __cxa_pure_virtual(){abort();}
 
-static const CLSID ClassId={0xe7c52c38,0x7855,0x4de7,{0x91,0x3d,0xde,0x38,0x48,0xaf,0x7d,0x06}};
-static const GUID Profile={0xc09d7139,0x8c3f,0x4052,{0x94,0x45,0x46,0x9d,0xad,0xe7,0xd1,0x02}};
+static const CLSID ClassId={0xd79ffebd,0x9829,0x4f17,{0x98,0x7d,0x94,0x81,0x06,0xa0,0x71,0x61}};
+static const GUID Profile={0xda238b16,0x13ed,0x44bc,{0x95,0xec,0x27,0xe7,0x27,0x48,0x6a,0x40}};
 static const GUID Immersive={0x13a016df,0x560b,0x46cd,{0x94,0x7a,0x4c,0x3a,0xf1,0xe0,0xe3,0x5d}};
 static const GUID TrayCap={0x25504fb4,0x7bab,0x4bc1,{0x9c,0x69,0xcf,0x81,0x89,0x0f,0x0e,0xf5}};
 static const wchar_t Title[]=L"颜文字口袋";
-static const wchar_t ClassPath[]=L"SOFTWARE\\Classes\\CLSID\\{E7C52C38-7855-4DE7-913D-DE3848AF7D06}";
-static const wchar_t WindowName[]=L"KaoPocket.Candidates.e7c52c38";
+static const wchar_t ClassPath[]=L"SOFTWARE\\Classes\\CLSID\\{D79FFEBD-9829-4F17-987D-948106A07161}";
+static const wchar_t WindowName[]=L"KaoPocket.Candidates.d79ffebd";
 static HINSTANCE instance;
 static LONG objects;
 constexpr int pageSize=5;
 struct Entry { const wchar_t *text,*label; };
 struct Lookup { const char* code; unsigned offset,count; };
 struct Blush {const wchar_t *left,*right;};
+struct Theme {const char* code;unsigned mask;};
 struct Gesture {
     const wchar_t *label,*left,*right;
     const wchar_t* const* expressions;
@@ -47,13 +48,16 @@ struct Search {
     bool flypy=false;
     int length=0,selected=0,count=0;
     unsigned short list[_countof(entries)]={};
-    bool generated=false;
+    bool generated=false,learn=true;
     static constexpr int batch=10;
     wchar_t samples[batch][64]={};
     Entry choices[batch]={};
-    unsigned state=0;
+    wchar_t previous[2*batch][321]={};
+    unsigned state=0,theme=0;
+    int poolCount=0;
+    unsigned short preferred[12]={};
+    int preferenceCount=0;
     unsigned next(unsigned bound){
-        // Keep the sequence local to this IME instance, independent of the host app.
         if(!state){
             LARGE_INTEGER tick;
             QueryPerformanceCounter(&tick);
@@ -62,38 +66,111 @@ struct Search {
         state^=state<<13;state^=state>>17;state^=state<<5;
         return state%bound;
     }
-    void generate(){
-        static_assert(_countof(actions)>=batch,"Need ten distinct gestures");
-        unsigned pool[_countof(actions)];
-        for(unsigned i=0;i<_countof(actions);++i)pool[i]=i;
-        for(unsigned i=0;i<batch;++i){
-            unsigned pos=i+next(_countof(actions)-i);
-            const auto& action=actions[pool[pos]];
-            pool[pos]=pool[i];
-            const auto& blush=action.cheeks[next(action.cheekCount)];
-            swprintf(samples[i],_countof(samples[i]),L"%ls%ls%ls%ls%ls",
-                action.left,blush.left,action.expressions[next(action.expressionCount)],blush.right,action.right);
-            choices[i]={samples[i],action.label};
-        }
-        count=batch;selected=0;generated=true;
+    void remember(int index){
+        if(!learn||generated)return;
+        auto item=list[index];
+        int i=0;
+        while(i<preferenceCount&&preferred[i]!=item)i++;
+        if(i==preferenceCount&&preferenceCount<(int)_countof(preferred))preferenceCount++;
+        if(i==preferenceCount)--i;
+        for(;i>0;i--)preferred[i]=preferred[i-1];
+        preferred[0]=item;
     }
-    void refresh() {
-        count=0;selected=0;generated=false;
-        if(!length)return;
-        if(!strcmp(code,"suiji")||(flypy&&!strcmp(code,"svji"))){generate();return;}
-        // Local preference prioritizes Xiaohe. Full pinyin and initials still work.
-        bool seen[_countof(entries)]={};
+    void promote(){
+        if(!learn)return;
+        for(int p=0;p<preferenceCount;p++)for(int i=0;i<count;i++)if(list[i]==preferred[p]){
+            auto item=list[i];
+            memmove(list+1,list,i*sizeof(*list));list[0]=item;return;
+        }
+    }
+    bool repeated(const wchar_t* s,int n,int prior) const{
+        for(int i=0;i<n;i++)if(!wcscmp(choices[i].text,s))return true;
+        for(int i=0;i<prior;i++)if(!wcscmp(previous[i],s))return true;
+        return false;
+    }
+    void generate(){
+        static_assert(_countof(actions)>=batch&&_countof(actions)<=32,"Unexpected gesture count");
+        count=selected=0;generated=true;
+        if(poolCount){
+            // Random start plus a bounded walk always terminates even for tiny dictionaries.
+            for(int i=0;i<poolCount&&i<batch;i++){
+                int pos=i+next(poolCount-i);
+                auto tmp=list[pos];list[pos]=list[i];list[i]=tmp;
+            }
+            for(int prior=2*batch;prior>=0&&count<batch;prior-=batch){
+                for(int j=0;j<poolCount&&count<batch;++j){
+                    const auto& item=entries[list[j]];
+                    if(!repeated(item.text,count,prior))choices[count++]=item;
+                }
+            }
+        }else{
+            unsigned pool[_countof(actions)],size=0;
+            for(unsigned i=0;i<_countof(actions);++i)if(!theme||(theme&(1u<<i)))pool[size++]=i;
+            for(int i=0;i<batch;i++){
+                unsigned k=i%size,pos=k+next(size-k);
+                auto id=pool[pos];pool[pos]=pool[k];pool[k]=id;
+                const auto& a=actions[id];
+                unsigned n=a.cheekCount*a.expressionCount,first=next(n);
+                for(int prior=2*batch;prior>=0&&count==i;prior-=batch){
+                    for(unsigned j=0;j<n;j++){
+                        unsigned r=(first+j)%n;
+                        const auto& blush=a.cheeks[r%a.cheekCount];
+                        swprintf(samples[i],_countof(samples[i]),L"%ls%ls%ls%ls%ls",
+                            a.left,blush.left,a.expressions[r/a.cheekCount],blush.right,a.right);
+                        if(!repeated(samples[i],i,prior)){
+                            choices[i]={samples[i],a.label};count++;break;
+                        }
+                    }
+                }
+            }
+        }
+        memmove(previous+batch,previous,batch*sizeof(previous[0]));
+        for(int i=0;i<batch;i++)wcscpy(previous[i],i<count?choices[i].text:L"");
+    }
+    void lookup(const char* query,bool random){
+        unsigned char seen[(_countof(entries)+7)/8]={};
         for(int exact=1;exact>=0;--exact){
-            for(int mode=flypy?1:0;mode>=0;--mode)for(const auto& row:table){
-                if((row.code[0]=='@')!=mode)continue;
-                if(exact?strcmp(row.code+mode,code):strncmp(row.code+mode,code,length))continue;
-                for(unsigned i=0;i<row.count;i++){
-                    auto item=hits[row.offset+i];
-                    if(!seen[item]){list[count++]=item;seen[item]=true;}
+            for(int mode=flypy?1:0;mode>=0;--mode){
+                char key[34];strcpy(key,mode?"@":"");strcat(key,query);
+                unsigned len=(unsigned)strlen(key);
+                if(random){
+                    for(const auto& t:themes)if(!strcmp(t.code,key)){theme=t.mask;return;}
+                }
+                unsigned lo=0,hi=_countof(table);
+                while(lo<hi){
+                    unsigned mid=(lo+hi)/2;
+                    if(strcmp(table[mid].code,key)<0)lo=mid+1;else hi=mid;
+                }
+                for(unsigned j=lo;j<_countof(table);j++){
+                    const auto& row=table[j];
+                    if(exact?strcmp(row.code,key):strncmp(row.code,key,len))break;
+                    for(unsigned i=0;i<row.count;i++){
+                        auto item=hits[row.offset+i];
+                        unsigned bit=1u<<(item%8);
+                        if(!(seen[item/8]&bit)){
+                            list[count++]=item;seen[item/8]|=bit;
+                        }
+                    }
+                    if(exact)break;
                 }
             }
             if(count)break;
         }
+    }
+    void refresh() {
+        count=selected=poolCount=0;theme=0;generated=false;
+        if(!length)return;
+        const char* suffix=!strncmp(code,"suiji",5)?code+5:flypy&&!strncmp(code,"svji",4)?code+4:nullptr;
+        if(suffix){
+            if(*suffix){
+                lookup(suffix,true);
+                if(!theme&&!count)return;
+                if(!theme)poolCount=count;
+            }
+            generate();return;
+        }
+        lookup(code,false);
+        if(count!=(int)_countof(entries))promote();
     }
     void reset() {SecureZeroMemory(code,sizeof(code));length=count=selected=0;generated=false;}
     void type(char c) {if(length<32){code[length++]=c;code[length]=0;refresh();}}
@@ -283,6 +360,10 @@ struct Service final:ProcessorEx,ITfKeyEventSink,ITfThreadMgrEventSink,Lifetime 
             DWORD mode=0,size=sizeof(mode);
             search.flypy=RegGetValueW(HKEY_CURRENT_USER,L"Software\\KaoPocket",L"Flypy",
                 RRF_RT_REG_DWORD,nullptr,&mode,&size)==ERROR_SUCCESS&&mode==1;
+            size=sizeof(mode);
+            search.learn=RegGetValueW(HKEY_CURRENT_USER,L"Software\\KaoPocket",L"Learn",
+                RRF_RT_REG_DWORD,nullptr,&mode,&size)!=ERROR_SUCCESS||mode!=0;
+            if(!search.learn)search.preferenceCount=0;
         }
         if(k>='A'&&k<='Z')search.type((char)(k-'A'+'a'));
         else if(k==VK_ESCAPE){clear();return S_OK;}
@@ -304,7 +385,7 @@ struct Service final:ProcessorEx,ITfKeyEventSink,ITfThreadMgrEventSink,Lifetime 
         auto edit=new Edit(ctx,search.at(index).text);
         if(!edit)return;
         HRESULT hr=edit->run(id);edit->Release();
-        if(SUCCEEDED(hr))clear();else if(ctx){failed=true;show();}
+        if(SUCCEEDED(hr)){search.remember(index);clear();}else if(ctx){failed=true;show();}
     }
     int px(int v) const {return MulDiv(v,dpi,96);}
     void show() {
@@ -385,8 +466,8 @@ struct Service final:ProcessorEx,ITfKeyEventSink,ITfThreadMgrEventSink,Lifetime 
             text(item.label,273,y,85,38,13,dim,ui);
         }
         int bottom=40+39*(search.count?pageSize:1);
-        const wchar_t* hint=search.generated?L"随机 10 个    1–5 选词    ← → 翻页    Tab 换一批":
-            L"颜文字口袋 1.1    1–5 选词    ← → 翻页    Esc 取消";
+        const wchar_t* hint=search.generated?(search.count==10?L"随机 10 个    1–5 选词    ← → 翻页    Tab 换一批":L"随机候选    1–5 选词    ← → 翻页    Tab 换一批"):
+            L"颜文字口袋 1.2    1–5 选词    ← → 翻页    Esc 取消";
         text(failed?L"当前输入框未接受文字，Esc 取消":hint,13,bottom,348,31,12,failed?RGB(187,58,74):dim,ui);
         BitBlt(out,0,0,full.right+1,full.bottom+1,dc,0,0,SRCCOPY);
         SelectObject(dc,prior);DeleteObject(bm);DeleteDC(dc);EndPaint(hwnd,&ps);

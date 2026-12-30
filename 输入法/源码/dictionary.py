@@ -53,38 +53,35 @@ def codes(label):
         if full in custom: custom['@'+key]=custom[full]
     return [full, ''.join(u[0] for u in units)] + ['@'+key for key in fly_spellings(units)]
 
-faces = []
+import catalog
+rows,variants = catalog.merge(read,groups,tags)
+faces=[(r[0],r[1]) for r in rows]
 index = defaultdict(dict)
-for n,line in enumerate(read('faces.tsv')):
-    literal, cats, raw_tags, _, extra = line.split('\t')
-    text = re.sub(r'\\([\\n])',lambda m:'\n' if m[1]=='n' else '\\',literal)
-    terms = [groups[g] for g in cats.split()] + [tags[t] for t in raw_tags.split()]
-    if extra != '-': terms.append(extra.split())
-    label = terms[-1][0]
-    faces.append((text,label))
-    for term in terms:
-        for word in term:
-            for code in codes(word):
-                if not re.fullmatch('@?[a-z]{1,32}',code): continue
-                rank = 0 if text==custom.get(code) else 1 if word==label else 2
-                index[code][n] = min(index[code].get(n,3),rank)
+for n,(text,label,cats,terms,tier,base) in enumerate(rows):
+    for word in terms:
+        for code in codes(word):
+            if not re.fullmatch('@?[a-z]{1,32}',code): continue
+            rank = 0 if text==custom.get(code) else (1 if word==label else 2) + (0 if base else 2)
+            index[code][n] = min(index[code].get(n,5),rank)
     for code in ('ym','yan','quanbu','yanwenzi'):
         index[code][n] = 1
     if '\n' in text:
         index['duohang'][n] = 1
-assert len(faces)==len(set(t for t,_ in faces))==1708
+assert len(faces)==len(set(t for t,_ in faces))
 assert len(index['duohang'])==47
 for phrase,expected in [('委屈','wwqu'),('抱抱','bcbc'),('开心','kdxb'),('掀桌','xmvo'),('生气','ugqi'),
                         ('惊讶','jkya'),('晚安','wjan'),('爱心','aixb'),('小熊','xnxs'),('吃饭','iifj')]:
     assert '@'+expected in codes(phrase),(phrase,codes(phrase))
 assert index['@wwqu'] and index['@wwqv'] and index['@bcbc']
+postings={}
+lookup={}
+for code,values in sorted(index.items()):
+    order=tuple(sorted(values,key=values.get))
+    lookup[code]=postings.setdefault(order,len(postings))
 if len(sys.argv)>2:
-    with Path(sys.argv[2]).open('w',encoding='utf-8',newline='\n') as f:
-        for code,values in sorted(index.items()):
-            if len(values)<len(faces):
-                print(code,','.join(map(str,sorted(values,key=lambda n:values[n]))),file=f)
+    catalog.write_desktop(Path(sys.argv[2]),rows,variants,groups,postings,lookup)
 def quote(s):
-    return 'L' + json.dumps(s,ensure_ascii=False)
+    return 'L' + json.dumps(s,ensure_ascii=False).replace('?',r'\?')
 
 def write_poses(f):
     # Keep the same gestures as the desktop editor. Validate every possible
@@ -116,6 +113,33 @@ def write_poses(f):
             (quote(name),quote(left),quote(right),i,len(faces),i,len(cheeks)))
     assert len(poses)>=10 and '@svji' in codes('随机') and 'suiji' in codes('随机')
     print('static const Gesture actions[]={',*poses,'};',sep='\n',file=f)
+    # Bind a theme to pose names, never to the order of rows in the editor.
+    families = {
+        '开心 高兴 开心死了 欢呼 兴奋': '欢呼 开心转圈 撒花 跳舞',
+        '抱抱 拥抱 想抱抱 安慰 贴贴': '抱抱 小熊抱抱 送心',
+        '猫猫 猫咪 小猫 猫': '猫猫打招呼 猫猫撒娇',
+        '撒娇 可爱 卖萌': '猫猫撒娇 捧脸 送心 小兔挥手',
+        '华丽 魔法 闪亮': '魔法棒 星光魔法 星星眼 撒花',
+        '动物 小动物': '小狗贴贴 猫猫打招呼 小熊抱抱 小兔挥手',
+        '难过 委屈 哭哭 不开心': '委屈落泪 哭哭求抱',
+        '生气 愤怒': '掀桌 生气跺脚',
+        '跳舞 摇摆 蹦迪': '跳舞 摇摆 开心转圈',
+        '道具': '魔法棒 写作业 递花 干杯 吹泡泡',
+        '喜欢 比心 爱心 表白': '送心 递花 捧脸',
+        '挥手 打招呼 你好': '打招呼 小兔挥手 猫猫打招呼',
+    }
+    names=[line.split('\t')[0] for line in read('poses.tsv')]
+    theme_codes={}
+    for words,actions in families.items():
+        mask=sum(1<<names.index(action) for action in actions.split())
+        for word in words.split():
+            for code in codes(word):
+                if code.startswith('@') or code==codes(word)[0]:
+                    assert theme_codes.setdefault(code,mask)==mask
+    print('static const Theme themes[]={',file=f)
+    for code,mask in sorted(theme_codes.items()):
+        print('{"%s",%du},'%(code,mask),file=f)
+    print('};',file=f)
     print('Actions:',len(poses),'distinct generated expressions:',len(all_text))
 
 with Path(sys.argv[1]).open('w',encoding='utf-8',newline='\n') as f:
@@ -125,11 +149,11 @@ with Path(sys.argv[1]).open('w',encoding='utf-8',newline='\n') as f:
         print('{'+quote(value.replace('\n','\r\n'))+','+quote(title)+'},',file=f)
     print('};\nstatic const unsigned short hits[] = {',file=f)
     start=0
-    mapping=[]
-    for code,values in sorted(index.items()):
-        order=sorted(values,key=lambda n:values[n])
+    offsets=[]
+    for order in postings:
         print(','.join(map(str,order))+',',file=f)
-        mapping.append('{"%s",%d,%d},'%(code,start,len(order)))
-        start += len(order)
+        offsets.append((start,len(order)))
+        start+=len(order)
+    mapping=['{"%s",%d,%d},'%(code,*offsets[i]) for code,i in lookup.items()]
     print('};\nstatic const Lookup table[]={',*mapping,'};',sep='\n',file=f)
-print('Faces:',len(faces),'codes:',len(index),'matches:',start)
+print('Faces:',len(faces),'codes:',len(index),'shared lists:',len(offsets),'matches:',start)

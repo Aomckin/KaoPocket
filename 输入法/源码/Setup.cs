@@ -11,7 +11,7 @@ using Microsoft.Win32;
 
 [assembly:AssemblyTitle("颜文字口袋输入法安装与卸载")]
 [assembly:AssemblyProduct("颜文字口袋输入法")]
-[assembly:AssemblyVersion("1.1.0.0")]
+[assembly:AssemblyVersion("1.2.0.0")]
 internal static class Setup {
     const string Name="颜文字口袋输入法";
     // A running application can retain the old in-process service even after
@@ -19,9 +19,12 @@ internal static class Setup {
     const string LegacyCls="{2E5AB356-5AA7-47F1-A484-26E4D1BC3D6E}";
     const string LegacyInput="0x0804:"+LegacyCls+"{71A4F85A-F19E-4FC2-AB8E-EFB0BFA75211}";
     const string LegacySeparate="0x040f:"+LegacyCls+"{2C7801D1-2EFC-4C43-A26D-A40802707FE2}";
-    const string Cls="{E7C52C38-7855-4DE7-913D-DE3848AF7D06}";
-    const string InputId="0x0804:"+Cls+"{C09D7139-8C3F-4052-9445-469DADE7D102}";
-    const string SeparateGuid="{3162D0A0-F853-4BCE-A3B3-FE13DC5678DA}";
+    const string PreviousCls="{E7C52C38-7855-4DE7-913D-DE3848AF7D06}";
+    const string PreviousInput="0x0804:"+PreviousCls+"{C09D7139-8C3F-4052-9445-469DADE7D102}";
+    const string PreviousSeparate="0x040f:"+PreviousCls+"{3162D0A0-F853-4BCE-A3B3-FE13DC5678DA}";
+    const string Cls="{D79FFEBD-9829-4F17-987D-948106A07161}";
+    const string InputId="0x0804:"+Cls+"{DA238B16-13ED-44BC-95EC-27E727486A40}";
+    const string SeparateGuid="{CB5EF84F-578A-4710-9E22-50CB97C84760}";
     const string SeparateId="0x040f:"+Cls+SeparateGuid;
     const string ProfileKey=@"SOFTWARE\Microsoft\CTF\TIP\"+Cls+@"\LanguageProfile\";
     const string SeparateKey=ProfileKey+@"0x0000040f\"+SeparateGuid;
@@ -69,7 +72,7 @@ internal static class Setup {
     static void UseProfile(bool separate){
         string chosen=separate?SeparateId:InputId,old=separate?InputId:SeparateId;
         bool already=Listed(chosen);
-        var previous=new[]{old,LegacyInput,LegacySeparate}.Where(Listed).ToArray();
+        var previous=new[]{old,PreviousInput,PreviousSeparate,LegacyInput,LegacySeparate}.Where(Listed).ToArray();
         try{
             if(!InstallLayoutOrTip(chosen,0)||!Listed(chosen))
                 throw new Exception("未能启用新版输入法。");
@@ -90,7 +93,7 @@ internal static class Setup {
     static extern bool InstallLayoutOrTip(string id, uint flags);
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
     static extern bool MoveFileEx(string name,string dest,uint flags);
-    static string FileOf(int bits) {return Path.Combine(Root,"KaoTip11-"+bits+".dll");}
+    static string FileOf(int bits) {return Path.Combine(Root,"KaoTip12-"+bits+".dll");}
     static byte[] Bytes(int bits) {
         using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("tip"+bits))
         using(var buf=new MemoryStream()){stream.CopyTo(buf);return buf.ToArray();}
@@ -177,7 +180,7 @@ internal static class Setup {
         bool quiet=args.Contains("--quiet"),remove=args.Contains("--remove");
         try {
             if(!Environment.Is64BitOperatingSystem)throw new Exception("此安装包适用于 64 位 Windows。");
-            bool separate=args.Contains("--separate")||(!args.Contains("--chinese")&&(Listed(SeparateId)||Listed(LegacySeparate)));
+            bool separate=args.Contains("--separate")||(!args.Contains("--chinese")&&(Listed(SeparateId)||Listed(PreviousSeparate)||Listed(LegacySeparate)));
             if(args.Contains("--machine")){Machine(remove,separate);return 0;}
             if(args.Contains("--check"))return Installed()?0:10;
             if(!args.Contains("--install")&&!remove) {
@@ -215,7 +218,7 @@ internal static class Setup {
                 string how=separate?"用左 Alt + Shift 切换到冰岛语分组的「颜文字口袋」。":
                     "用 Win + 空格选择「颜文字口袋」。";
                 MessageBox.Show(remove?"已卸载。正在使用的组件可能需要重启后清理。":
-                    how+"输入 suiji 试试随机候选。\n\n已打开的应用可能还在使用旧版。如果看不到随机候选，请保存工作，完全退出该应用后再打开。",Name);
+                    how+"输入 suijikaixin 试试随机开心，小鹤双拼可用 svjikdxb。\n\n已打开的应用可能还在使用旧版。如果看不到随机候选，请保存工作，完全退出该应用后再打开。",Name);
             }
             return 0;
         }catch(Win32Exception e){

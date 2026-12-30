@@ -49,7 +49,7 @@ internal sealed class Tiles : Control {
         int i=At(e.Location);
         if(hover==i)return;
         hover=i;Invalidate();
-        more.SetToolTip(this,i<0?"":Rows[i].Text+"\n"+Rows[i].Title+"   ·   右键收藏");
+        more.SetToolTip(this,i<0?"":Rows[i].Text+"\n"+Rows[i].Title+"   ·   "+Library.Grades[Rows[i].Grade]+"   ·   右键收藏");
     }
     protected override void OnMouseLeave(EventArgs e) {hover=-1;Invalidate();base.OnMouseLeave(e);}
     protected override void OnMouseClick(MouseEventArgs e) {

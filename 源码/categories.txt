@@ -1,18 +1,18 @@
-cute 可爱 卖萌 萌萌哒 萌物 撒娇 cute keai maimeng
-ureshii 开心 高兴 快乐 欢呼 好耶 哈哈 开心 激动 kaixin happy gaoxing kuaile
+cute 可爱 卖萌 萌萌哒 萌物 撒娇 cute keai maimeng 毛茸茸 软绵绵 可爱炸了
+ureshii 开心 高兴 快乐 欢呼 好耶 哈哈 开心 激动 kaixin happy gaoxing kuaile 美滋滋 幸福 愉快 开心死了 好开心
 egao 微笑 笑脸 笑眯眯 嘻嘻 甜笑 开心 weixiao smile
-suki 喜欢 表白 心动 恋爱 爱你 喜爱 比心 喜欢你 xihuan love aini
-tereru 害羞 脸红 羞涩 不好意思 捂脸 羞羞 haixiu shy
-cry 难过 哭哭 伤心 难受 呜呜 不开心 委屈 悲伤 流泪 nanguo sad ku shangxin
-okoru 生气 发火 愤怒 气死 哼 不爽 凶 shengqi angry
+suki 喜欢 表白 心动 恋爱 爱你 喜爱 比心 喜欢你 xihuan love aini 花痴 心里小鹿乱撞 心动了
+tereru 害羞 脸红 羞涩 不好意思 捂脸 羞羞 haixiu shy 被夸了 被夸 腼腆 扭捏 害羞了
+cry 难过 哭哭 伤心 难受 呜呜 不开心 委屈 悲伤 流泪 nanguo sad ku shangxin 沮丧 失落 低落 心痛 郁闷 孤单 寂寞 不高兴 不快乐
+okoru 生气 发火 愤怒 气死 哼 不爽 凶 shengqi angry 火大 恼火 暴怒 发脾气
 bikkuri 惊讶 震惊 吃惊 吓一跳 惊吓 诶 什么 惊呆 天啊 jingya zhenjing wow
 animal 动物 宠物 小动物 dongwu animal
-ouen 加油 鼓励 支持 打气 应援 奋斗 努力 jiayou
+ouen 加油 鼓励 支持 打气 应援 奋斗 努力 jiayou 冲鸭 你可以的 祈祷
 nadenade 摸头 摸摸头 摸摸 安慰 安抚 抚摸 乖乖 motou momo
 chira 偷看 偷窥 探头 围观 暗中观察 偷瞄 躲 toukan tantou
 tehepero 吐舌 调皮 略略略 俏皮 搞怪 鬼脸 tushe tiaopi
-nemui 困了 睡觉 睡眠 晚安 困困 累了 打瞌睡 kun shuijiao wanan sleep
-mogumogu 吃喝 干饭 吃饭 美食 吃东西 饿了 馋 chihe chifan eat
+nemui 困了 睡觉 睡眠 晚安 困困 累了 打瞌睡 kun shuijiao wanan sleep 想睡 睁不开眼 好困 赖床 困得要死
+mogumogu 吃喝 干饭 吃饭 美食 吃东西 饿了 馋 chihe chifan eat 好吃 喝 饮料 咖啡 啤酒
 taoreru 躺平 倒下 摸鱼 累了 晕倒 摆烂 崩溃 无力 tangping moyu
 nageru 丢东西 扔东西 投掷 抛 丢 扔 diu reng
 kirakira 闪亮 闪闪发光 闪耀 星星 亮晶晶 特效 星光 shanliang spark
@@ -21,3 +21,36 @@ ryosangata 甜系 量产型 少女 软萌 软妹 萌系 甜美 tianxi
 copype 经典 常用 名场面 网络梗 经典表情 jingdian
 emoji 表情混搭 彩色 混合表情 绘文字 emoji
 aa 字符画 文本画 图案 多行 艺术字 ascii aa zifuhua
+excited 兴奋 雀跃 期待 超级开心 上头 热血 等不及 太棒了
+tears 流泪 想哭 眼泪 泪目 哭出来 抽泣 嚎啕 哭哭 大哭
+annoyed 不耐烦 嫌弃 无语 翻白眼 受不了 服了 懒得理 叹气 麻烦
+tired 疲惫 好累 累了 没劲 精疲力尽 不想动 瘫 虚脱 熬夜 加班 通勤 下班 累
+dead 阵亡 去世 完蛋 不行了 累死了 晕 死掉
+confused 困惑 疑惑 懵 搞不懂 什么鬼 问号 不解 思考 纠结 犹豫 看不懂 一脸懵
+panic 慌张 紧张 手忙脚乱 冒汗 心跳加速 不安 着急 慌乱 慌了 不知所措
+scary 害怕 恐惧 恐怖 吓到 瑟瑟发抖 阴森 毛骨悚然 妖怪 鬼
+sick 生病 感冒 不舒服 发烧 咳嗽 打喷嚏 恶心 头晕
+cat 猫猫 喵 小猫 猫咪 猫 喵喵 猫爪
+dog 狗狗 汪 小狗 狗 柴犬 旺财
+bear 小熊 熊 熊熊
+rabbit 兔兔 兔 兔子 小兔 兔叽
+pig 猪猪 猪 小猪
+duck 鸭鸭 鸭 鸭子 小鸭
+bird 小鸟 鸟 雀 啾啾
+fish 小鱼 鱼 海洋生物
+study 学习工作 看书 备考 工作 写作业 专注 学习 上班 敲键盘
+music 音乐 唱歌 听歌 哼歌 口哨 音符
+dance 跳舞 舞 摇摆 蹦迪 嗨 祭典 扭扭
+run 奔跑 跑 赶时间 冲 急 来不及 逃 开溜
+hug 抱抱 拥抱 安慰 摸摸头 顺毛 贴贴 撒娇 亲亲 贴一贴 抱一抱 想抱抱
+greeting 打招呼 你好 嗨 早安 再见 拜拜 我回来了 出门 欢迎 击掌 挥手
+thanks 感谢道歉 谢谢 感谢 对不起 抱歉 感谢你 道歉 谢啦 鞠躬
+praise 夸奖 厉害 好厉害 棒 优秀 认可 佩服 干得好 帅 鼓掌 点赞 好棒
+refuse 拒绝 不要 不行 停止 不干 算了 放弃 达咩
+summer 夏天 热 太阳 烟花 出汗 夏日
+winter 冬天 冷 下雪 雪人 冬日
+festival 节日 圣诞 新年 生日 情人节 万圣节 庆祝 过年
+magic 魔法 施法 仙女 天使 星光 流星 泡泡 梦幻 魔法棒 华丽
+weird 搞怪 奇怪 抽象 中二 整活
+chiikawa 吉伊卡哇 吉伊 乌萨奇 小八 chiikawa
+character 角色 三丽鸥 美乐蒂 米菲 面包超人 卡比 角色联名

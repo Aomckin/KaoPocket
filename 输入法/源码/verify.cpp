@@ -50,8 +50,8 @@ int main(){
     for(auto row:table){
         q.reset();q.flypy=row.code[0]=='@';
         for(auto p=row.code+(q.flypy?1:0);*p;p++)q.type(*p);
-        CHECK(q.count>=(int)row.count);
-        for(int i=0;i<q.count;i++)CHECK(q.list[i]<1708);
+        CHECK(!q.generated&&q.count>=(int)row.count);
+        for(int i=0;i<q.count;i++)CHECK(q.list[i]<_countof(entries));
     }
     for(bool f=0;;f=true){
         q.reset();q.flypy=f;for(auto p="wwqu";*p;++p)q.type(*p);
@@ -64,7 +64,7 @@ int main(){
         q.state=123456;
         q.type('i');
         int examples=0;
-        for(int n=0;n<500;n++){
+        for(int n=0;n<1500;n++){
             CHECK(q.generated&&q.count==10&&q.selected==0);
             wchar_t saved[10][64];
             for(int i=0;i<10;i++){
@@ -79,13 +79,37 @@ int main(){
             q.page(1);CHECK(q.first()==5);q.page(-1);CHECK(q.first()==0);
             for(int i=0;i<10;i++)CHECK(!wcscmp(saved[i],q.at(i).text));
             q.generate();
+            for(int i=0;i<10;i++)for(int j=0;j<10;j++)CHECK(wcscmp(saved[i],q.at(j).text));
             bool changed=false;
             for(int i=0;i<10;i++)changed|=wcscmp(saved[i],q.at(i).text)!=0;
             CHECK(changed);
         }
         CHECK(examples==7);
+        type(f?"svjibcbc":"suijibaobao");CHECK(q.generated&&q.theme&&q.count==10);
+        type(f?"svjikdxb":"suijikaixin");CHECK(q.generated&&q.theme&&q.count==10);
+        type(f?"svjimcmc":"suijimaomao");CHECK(q.generated&&q.theme&&q.count==10);
+        type("suijitutu");CHECK(q.generated&&q.poolCount>=10&&q.count==10);
+        type("suijizzzzzz");CHECK(!q.generated&&!q.count);
+        type("kaixin");auto item=q.at(3).text;q.remember(3);type("kaixin");CHECK(item==q.at(0).text);
+        q.learn=false;type("kaixin");CHECK(item!=q.at(0).text);q.learn=true;q.preferenceCount=0;
         if(f)break;
     }
+    for(const auto& t:themes){
+        q.reset();q.flypy=t.code[0]=='@';
+        for(auto p=q.flypy?"svji":"suiji";*p;p++)q.type(*p);
+        for(auto p=t.code+(q.flypy?1:0);*p;p++)q.type(*p);
+        CHECK(q.generated&&q.theme==t.mask&&q.count==10);
+        for(int i=0;i<10;i++)for(int j=0;j<i;j++)CHECK(wcscmp(q.at(i).text,q.at(j).text));
+    }
+    LARGE_INTEGER begin,finish,freq;
+    QueryPerformanceFrequency(&freq);QueryPerformanceCounter(&begin);
+    unsigned checksum=0;
+    for(int i=0;i<1000;i++){
+        q.reset();q.flypy=true;
+        for(auto p="svjikdxb";*p;p++){q.type(*p);checksum+=q.count;}
+    }
+    QueryPerformanceCounter(&finish);
+    printf("8000 key updates: %.1f ms (%u)\n",1000.0*(finish.QuadPart-begin.QuadPart)/freq.QuadPart,checksum);
     Box c;
     c.hwnd=CreateWindowW(L"EDIT",L"",WS_POPUP|ES_MULTILINE,0,0,240,60,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
     CHECK(c.hwnd);

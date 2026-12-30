@@ -1,6 +1,6 @@
 # 颜文字口袋 · KaoPocket
 
-在 Windows 聊天框里切到「颜文字口袋」，打 `weiqu`，按空格，得到 **(◞‸◟)**。
+在 Windows 聊天框里切到「颜文字口袋」，打 `weiqu`，按空格，得到 **(◞‸◟)**。想随机挑几只猫？试试 `suijimaomao`，小鹤双拼用 `svjimcmc`。
 
 **[下载 Windows 版](https://github.com/Aomckin/KaoPocket/releases/latest)** · [使用说明](使用说明.md) · [从源码构建](docs/BUILD.md)
 
@@ -22,6 +22,17 @@
 | 掀桌 | `xianzhuo` | `xmvo` | (╯°□°)╯︵ ┻━┻ |
 | 随机 | `suiji` | `svji` | 现场生成 10 个不同动作 |
 
+**按心情换一批**　输入随机后继续拼关键词。开心、抱抱、猫猫等主题可以现场组合动作，其他词从匹配结果中随机抽取。优先避开前两批，候选不足 10 个时按实际数量展示。
+
+| 主题 | 全拼 | 小鹤双拼 |
+| --- | --- | --- |
+| 随机开心 | `suijikaixin` | `svjikdxb` |
+| 随机抱抱 | `suijibaobao` | `svjibcbc` |
+| 随机猫猫 | `suijimaomao` | `svjimcmc` |
+| 随机撒娇 | `suijisajiao` | `svjisajn` |
+| 随机华丽 | `suijihuali` | `svjihxli` |
+| 随机兔兔 | `suijitutu` | `svjitutu` |
+
 **随机挑一个**　输入「随机」的拼音，按左右键在两页间翻看，按 1–5 选当前页的表情。翻页会保留这一批，按 Tab 换一批。比如输入 `svji`，按 → 再按 5，就能选第 10 个。
 
 也可以用简拼，例如 `wq`、`bb`。输入 `ym` 浏览全部，输入 `duohang` 找多行字符画。每页显示五个候选，数字键 1–5 选词，方向键上下移动、左右翻页，空格或回车确认，Esc 取消。这个输入法专门输入颜文字，打普通中文时请切回常用输入法。
@@ -30,7 +41,7 @@
 
 ## 桌面版
 
-1,708 条去重颜文字，23 个分类。用中文、拼音或者颜文字原文查找，点爱心收藏。拖动左上角的蓝猫、标题或顶部空白区移动面板。
+24,500 条去重颜文字，56 个中文分类。简约、日常、精致、华丽、字符画五档均可单独筛选。还可以用「精选」快速浏览 4,777 条适合聊天的短表情。用中文、拼音或者颜文字原文查找，点爱心收藏。拖动左上角的蓝猫、标题或顶部空白区移动面板。
 
 面板会保持置顶。点击其他窗口、复制或粘贴后，搜索词和页码都会保留，可以连续选取。再按一次呼出快捷键（默认 `Ctrl + Alt + K`）或点右上角的 × 收起。
 
@@ -40,17 +51,21 @@
 
 简单档把脸型、眼睛、嘴巴、动作和装饰分成五组。复杂档可以直接选抱抱 (づ｡◕‿‿◕｡)づ、摇摆 ♡〜(´▽`〜) 或欢呼 ヽ(*≧ω≦)ﾉ。「只换表情」保留手势和装饰，「随机动作」会换一套姿势。左右手都能切换到脸框内外，11 个位置可以分别编辑和锁定。
 
-复杂档和输入法共用 11 种动作，搭配成组的眼睛、嘴巴和脸颊，共有 336 种预设组合。桌面版还能手动搭配。
+复杂档和输入法共用 26 种动作、1,024 种预设组合。在「双人互动」中可以选贴贴、亲亲、击掌、安慰、干杯、送花，再分别调整两边的表情。「更多动作」提供日常、小动物和道具，也能导入简单档。
+
+| 分类与精选 | 双人互动 |
+| --- | --- |
+| ![筛选猫猫](docs/filtered.png) | ![双人编辑](docs/duo.png) |
 
 ## 安装范围与兼容性
 
 - 面向 Windows 10/11 x64。安装包包含 x86、x64 文本服务，注册需要管理员确认。安装会在 `Program Files\KaoPocketIME` 下写入组件，仅为安装用户启用，不设为默认。再次运行同一安装程序，第一步选「否」可卸载。
 - 常用左 Alt + Shift 切换时，安装时可选冰岛语分组，输入方式仍为拼音。若已在使用冰岛语键盘，两者会共用该组。也可选择放在简体中文分组。
-- 从 1.0 升级时直接运行 1.1 安装器。新版使用独立组件，安装成功后仅停用当前用户的旧版输入项，保留原有文件和其他用户的配置。切走再切回颜文字口袋，输入 `suiji` 即可看到「随机 10 个」。
+- 从 1.0 或 1.1 升级时直接运行 1.2 安装器。新版使用独立组件，安装成功后仅停用当前用户的旧版输入项，保留原有文件和其他用户的配置。切走再切回颜文字口袋，输入 `suijikaixin` 即可看到「随机 10 个」。
 - 本地构建的程序未做代码签名。建议核对发布页校验值，或自行编译。桌面版依赖 .NET Framework 4.8，无需安装输入法。
 - 已在 Windows 10 的 32 位和 64 位 RichEdit 测试窗口中验证上屏。特殊控件、受保护的输入框、只允许系统候选界面的应用以及缺少对应字体的环境可能有兼容问题。
-- 运行时离线。桌面程序把本地收藏和最近使用写入当前用户目录，复制或自动粘贴会替换剪贴板内容。输入法只在选用时处理候选输入，不记录输入历史。
+- 运行时离线。桌面程序把本地收藏和最近使用写入当前用户目录，复制或自动粘贴会替换剪贴板内容。输入法在当前实例内暂存最近选中的最多 12 个普通候选编号，用于本地排序，不保存输入串。蓝猫菜单里的「优先显示最近用过的表情」可关闭这一功能。
 
 ## 数据与许可
 
-原创程序按 [MIT](LICENSE) 发布。词库基于 [kaomojikan/kaomoji-data](https://github.com/kaomojikan/kaomoji-data)，按原文去重并合并标签，保留[上游 MIT 许可](LICENSE-kaomojikan.txt)。中文词生成拼音用 [pypinyin](https://github.com/mozillazg/python-pinyin)，双拼键位参照[小鹤双拼](https://flypy.cc/)与 [Rime 方案](https://github.com/rime/rime-double-pinyin/blob/master/double_pinyin_flypy.schema.yaml)。
+原创程序按 [MIT](LICENSE) 发布。词库将 [kaomojikan](https://github.com/kaomojikan/kaomoji-data) 的 1,708 条旧库与 [kaomoji-picker-mcp](https://github.com/zyeonheenim/kaomoji-picker-mcp) 的 23,670 条数据合并，折叠 878 条重复项。前者保留[原始许可](LICENSE-kaomojikan.txt)。后者保留[项目许可](LICENSE-picker.txt)及 [Kaomojiya 许可](LICENSE-kaomojiya.txt)。其中 1,306 条动物补充数据另有来源和权利说明，见 [NOTICE-picker.txt](NOTICE-picker.txt)。中文词生成拼音用 [pypinyin](https://github.com/mozillazg/python-pinyin)，双拼键位参照[小鹤双拼](https://flypy.cc/)与 [Rime 方案](https://github.com/rime/rime-double-pinyin/blob/master/double_pinyin_flypy.schema.yaml)。

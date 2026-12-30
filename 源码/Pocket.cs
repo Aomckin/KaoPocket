@@ -10,7 +10,44 @@ internal sealed class Pocket : Form {
     internal const string Caption="颜文字口袋 · KaoPocket";
     readonly Library db;
     readonly Generator gen=new Generator();
-    readonly CustomGenerator custom=new CustomGenerator();
+    readonly CustomGenerator solo=new CustomGenerator(),leftFace=new CustomGenerator(),rightFace=new CustomGenerator();
+    CustomGenerator custom;
+    int scene=-1;
+    string join="";
+    static readonly string[] Scenes={"贴贴","亲亲","击掌","安慰","干杯","送花"};
+    readonly Button pairMode;
+    void Pair(int kind){
+        scene=kind;
+        custom=kind<0?solo:leftFace;
+        if(kind>=0){
+            // Keep two complete editors so each side has its own locks and hand placement.
+            leftFace.LoadPreset(0);rightFace.LoadPreset(0);
+            foreach(var side in new[]{leftFace,rightFace}){
+                side.LeftIn=side.RightIn=false;
+                side.Value[1]=side.Value[9]=side.Value[3]=side.Value[7]="";
+            }
+            join="";
+            switch(kind){
+                case 0:
+                    leftFace.Value[4]=leftFace.Value[6]="ˊ";leftFace.Value[5]="ᵕ";
+                    rightFace.Value[4]=rightFace.Value[6]="˘";rightFace.Value[5]="ω";
+                    rightFace.Value[10]="♡";break;
+                case 1:
+                    leftFace.Value[4]=leftFace.Value[6]="˘";leftFace.Value[5]="³";join="♡";
+                    rightFace.Value[3]=rightFace.Value[7]="〃";break;
+                case 2:
+                    leftFace.Value[9]="人";rightFace.Value[4]="≧";rightFace.Value[5]="ω";rightFace.Value[6]="≦";
+                    rightFace.Value[9]="ﾉ";break;
+                case 3:
+                    leftFace.Value[9]="ノ";rightFace.LoadPreset(7);break;
+                case 4:
+                    leftFace.Value[9]="っ旦";join="☆";rightFace.Value[1]="旦⊂";break;
+                case 5:
+                    leftFace.Value[9]="つ";join="✿";rightFace.Value[1]="⊂";break;
+            }
+        }
+        SyncCustom();
+    }
     readonly Panel basicPane=new Panel(),detailPane=new Panel();
     readonly ComboBox[] fields=new ComboBox[11];
     readonly CheckBox[] pins=new CheckBox[11];
@@ -24,7 +61,7 @@ internal sealed class Pocket : Form {
     bool detailed,syncing;
     readonly Panel browser=new Panel(),maker=new Panel();
     readonly TextBox search=new TextBox{BorderStyle=BorderStyle.None,MaxLength=120};
-    readonly ComboBox categories=new ComboBox();
+    readonly ComboBox categories=new ComboBox(),quality=new ComboBox();
     readonly Button[] tabs=new Button[4];
     readonly CheckBox[] locks=new CheckBox[5];
     readonly ComboBox[] choices=new ComboBox[5];
@@ -65,7 +102,7 @@ internal sealed class Pocket : Form {
         return Put(parent,new Label{Text=text,ForeColor=Tiles.Muted,TextAlign=ContentAlignment.MiddleLeft},x,y,w,h);
     }
     internal Pocket(Library library,bool test) {
-        db=library;testing=test;
+        db=library;testing=test;custom=solo;
         AutoScaleMode=AutoScaleMode.None;
         using(var g=Graphics.FromHwnd(IntPtr.Zero))scale=g.DpiX/96f;
         Font=new Font("Microsoft YaHei UI",9.5f);
@@ -94,15 +131,21 @@ internal sealed class Pocket : Form {
         Btn(bar,"×",535,6,40,36,Dismiss).Font=new Font("Segoe UI",15f);
         Put(this,browser,1,49,584,441);
         Put(this,maker,1,49,584,441);
-        var strip=Put(browser,new Panel{BackColor=Color.White},14,12,401,36);
+        var strip=Put(browser,new Panel{BackColor=Color.White},14,12,307,36);
         TextAt(strip,"搜索",10,0,48,36).ForeColor=Tiles.Blue;
-        Put(strip,search,58,7,305,26);search.Font=new Font(Font.FontFamily,11f);search.ForeColor=Tiles.Ink;
-        Btn(strip,"×",365,1,35,34,()=>{search.Clear();search.Focus();});
+        Put(strip,search,58,7,211,26);search.Font=new Font(Font.FontFamily,11f);search.ForeColor=Tiles.Ink;
+        Btn(strip,"×",271,1,35,34,()=>{search.Clear();search.Focus();});
         categories.DropDownStyle=ComboBoxStyle.DropDownList;categories.FlatStyle=FlatStyle.Flat;
         categories.IntegralHeight=false;categories.DropDownHeight=Px(320);
         categories.Font=new Font(Font.FontFamily,10.5f);
         categories.Items.AddRange(db.Categories.ToArray());categories.SelectedIndex=0;
-        Put(browser,categories,426,16,143,33);
+        Put(browser,categories,332,16,120,33);
+        quality.DropDownStyle=ComboBoxStyle.DropDownList;quality.FlatStyle=FlatStyle.Flat;
+        quality.Font=categories.Font;quality.AccessibleName="质量分级";
+        quality.Items.Add("全部档位");quality.Items.AddRange(Library.Grades);quality.Items.Add("精选");quality.SelectedIndex=0;
+        fullText.SetToolTip(quality,"按样式筛选。精选优先收录简短、适合聊天的纯表情。");
+        Put(browser,quality,462,16,107,33);
+        quality.SelectionChangeCommitted+=delegate{Filter();BeginInvoke((Action)(()=>search.Focus()));};
         categories.SelectionChangeCommitted+=delegate{Filter();BeginInvoke((Action)(()=>search.Focus()));};
         search.TextChanged+=delegate{if(!changing)Filter();};
         tiles.Favorite=db.Starred;tiles.Pick=Use;
@@ -145,21 +188,34 @@ internal sealed class Pocket : Form {
             int index=i;
             Pose pose=CustomGenerator.Presets[i];
             gestures[i]=Btn(detailPane,pose.Name+"  "+pose.Sample,15+i*187,1,180,33,()=>{
-                custom.LoadPreset(index);SyncCustom();
+                if(scene<0)custom.LoadPreset(index);
+                else if(index==2){Pair(-1);return;}
+                else custom=index==0?leftFace:rightFace;
+                SyncCustom();
             });
         }
         for(int row=0;row<6;row++){
             AddField(row,15,39+row*37);
             if(row!=5)AddField(10-row,302,39+row*37);
         }
-        Btn(detailPane,"从简单档载入",302,224,137,33,()=>{
-            custom.Import(gen);SyncCustom();Info("已载入简单档的表情和锁定状态");
-        });
+        var interactions=new ContextMenuStrip();
+        for(int i=0;i<Scenes.Length;i++){
+            int n=i;
+            interactions.Items.Add(Scenes[n],null,delegate{Pair(n);});
+        }
+        pairMode=Btn(detailPane,"双人互动 ▾",302,224,137,33,()=>{});
+        pairMode.Click+=delegate{interactions.Show(pairMode,new Point(0,pairMode.Height));};
+        pairMode.Disposed+=delegate{interactions.Dispose();};
         var presets=new ContextMenuStrip();
-        for(int index=gestures.Length;index<CustomGenerator.Presets.Length;index++){
+        presets.Items.Add("从简单档载入",null,delegate{custom.Import(gen);SyncCustom();Info("已载入简单档的表情和锁定状态");});
+        presets.Items.Add(new ToolStripSeparator());
+        var menus=new[]{"日常动作","小动物","道具与装饰"}.Select(s=>new ToolStripMenuItem(s)).ToArray();
+        presets.Items.AddRange(menus);
+        for(int index=0;index<CustomGenerator.Presets.Length;index++){
             int n=index;
             var values=CustomGenerator.Presets[index];
-            presets.Items.Add(values.Name+"     "+values.Sample,null,delegate{
+            int group=new[]{5,6,11,12,13}.Contains(n)?1:new[]{3,4,8,10,14,15,16,17,18,23}.Contains(n)?2:0;
+            menus[group].DropDownItems.Add(values.Name+"     "+values.Sample,null,delegate{
                 custom.LoadPreset(n);SyncCustom();
             });
         }
@@ -167,7 +223,7 @@ internal sealed class Pocket : Form {
         load.Click+=delegate{presets.Show(load,new Point(0,load.Height));};
         load.Disposed+=delegate{presets.Dispose();};
         Btn(maker,"重置",15,358,75,40,()=>{
-            if(detailed){custom.Reset();SyncCustom();return;}
+            if(detailed){if(scene>=0)Pair(scene);else{custom.Reset();SyncCustom();}return;}
             for(int i=0;i<5;i++){locks[i].Checked=false;choices[i].SelectedIndex=0;}Preview();
         });
         basicRoll=Btn(maker,"随机生成",100,358,203,40,()=>{
@@ -191,6 +247,17 @@ internal sealed class Pocket : Form {
         var fly=new ToolStripMenuItem("小鹤双拼（兼容全拼）");
         scheme.DropDownItems.Add(full);scheme.DropDownItems.Add(fly);
         menu.Items.Add(scheme);
+        var remember=new ToolStripMenuItem("优先显示最近用过的表情"){CheckOnClick=true};
+        if(!testing)db.Remember=!Object.Equals(Microsoft.Win32.Registry.GetValue(
+            @"HKEY_CURRENT_USER\Software\KaoPocket","Learn",1),0);
+        remember.Checked=db.Remember;
+        remember.Click+=delegate{
+            try{
+                if(!testing)Microsoft.Win32.Registry.SetValue(@"HKEY_CURRENT_USER\Software\KaoPocket","Learn",remember.Checked?1:0);
+                db.Remember=remember.Checked;if(tab!=3)Filter();
+            }catch(UnauthorizedAccessException){remember.Checked=db.Remember;Warn("无法保存候选偏好");}
+        };
+        menu.Items.Add(remember);
         if(!testing)db.Flypy=Object.Equals(Microsoft.Win32.Registry.GetValue(
             @"HKEY_CURRENT_USER\Software\KaoPocket","Flypy",0),1);
         full.Checked=!db.Flypy;fly.Checked=db.Flypy;
@@ -271,15 +338,22 @@ internal sealed class Pocket : Form {
     }
     void SyncCustom(){
         syncing=true;
+        pairMode.Text=scene<0?"双人互动 ▾":Scenes[scene]+" ▾";
+        if(detailed)tip.Text=scene<0?"点左手、右手切换内外。在双人互动里分别编辑两张脸。":"当前编辑"+(custom==leftFace?"左边":"右边")+"。只换表情会保留动作，重置会还原两张脸。";
         hands[0].Text=custom.LeftIn?"左手·内":"左手·外";
         hands[1].Text=custom.RightIn?"右手·内":"右手·外";
         for(int i=0;i<gestures.Length;i++){
-            bool active=custom.ActionIndex==i;
+            bool active=scene<0?custom.ActionIndex==i:(i==0&&custom==leftFace)||(i==1&&custom==rightFace);
+            var pose=CustomGenerator.Presets[i];
+            gestures[i].Text=scene<0?pose.Name+"  "+pose.Sample:i==0?"编辑左边":i==1?"编辑右边":"返回单人";
             gestures[i].ForeColor=active?Tiles.Blue:Tiles.Ink;
             gestures[i].BackColor=active?Tiles.Tint:Color.White;
         }
         for(int i=0;i<fields.Length;i++){
-            fields[i].Text=custom.Value[i];pins[i].Checked=custom.Locked[i];
+            int exact=Array.IndexOf(CustomGenerator.Options[i],custom.Value[i]);
+            fields[i].SelectedIndex=exact;
+            if(exact<0)fields[i].Text=custom.Value[i];
+            pins[i].Checked=custom.Locked[i];
         }
         syncing=false;Preview();
     }
@@ -293,7 +367,7 @@ internal sealed class Pocket : Form {
             "左右成对调整。锁定喜欢的部件，再随机组合其余部分。";
         status.Hide();SyncCustom();
     }
-    string Expression(){return detailed?custom.Build():gen.Build();}
+    string Expression(){return !detailed?gen.Build():scene<0?solo.Build():leftFace.Build()+join+rightFace.Build();}
     void Preview() {
         string value=Expression();
         preview.AccessibleName=value;fullText.SetToolTip(preview,value);preview.Invalidate();
@@ -309,13 +383,13 @@ internal sealed class Pocket : Form {
         }
         maker.Visible=n==3;browser.Visible=n!=3;
         if(n==3){Preview();return;}
-        changing=true;categories.SelectedIndex=0;search.Clear();changing=false;
+        changing=true;categories.SelectedIndex=quality.SelectedIndex=0;search.Clear();changing=false;
         Filter();search.Focus();
     }
     void Filter() {
         tiles.Empty=search.Text!=""||categories.SelectedIndex>0?"没有匹配项，换个关键词或分类试试":
             tab==1?"点击爱心或右键收藏颜文字":"使用过的颜文字会出现在这里";
-        tiles.Rows=db.Find(tab,categories.SelectedIndex,search.Text);
+        tiles.Rows=db.Find(tab,categories.SelectedIndex,search.Text,quality.SelectedIndex);
         tiles.Change(0);
     }
     void Footer() {
@@ -438,7 +512,7 @@ internal sealed class Pocket : Form {
         base.WndProc(ref m);
     }
     protected override bool ProcessCmdKey(ref Message m,Keys keys) {
-        if(categories.DroppedDown||choices.Any(c=>c!=null && c.DroppedDown)||
+        if(categories.DroppedDown||quality.DroppedDown||choices.Any(c=>c!=null && c.DroppedDown)||
            fields.Any(c=>c!=null && (c.DroppedDown || (c.ContainsFocus && Native.Composing(Native.FocusOf(Handle)))))||
            (search.Focused&&Native.Composing(search.Handle)))return base.ProcessCmdKey(ref m,keys);
         switch(keys) {
@@ -448,7 +522,7 @@ internal sealed class Pocket : Form {
             case Keys.Control|Keys.Tab:Switch((tab+1)%4);return true;
             case Keys.Control|Keys.F:if(tab==3)Switch(0);search.Focus();search.SelectAll();return true;
         }
-        if(tab!=3 && !categories.Focused){
+        if(tab!=3 && !categories.Focused && !quality.Focused){
             switch(keys) {
                 case Keys.Up:tiles.Change(tiles.Current-3);return true;
                 case Keys.Down:tiles.Change(tiles.Current+3);return true;
@@ -508,8 +582,11 @@ internal sealed class Pocket : Form {
         Snapshot(folder,"main");
         search.Text="委屈";if(!tiles.Rows.Any(x=>x.Text=="(◞‸◟)"))throw new Exception("搜索");
         ToggleStar();Switch(1);if(tiles.Rows.Count!=1)throw new Exception("收藏");
-        ToggleStar();Switch(0);Page(-1);if(tiles.Start!=1704)throw new Exception("翻页");
-        categories.SelectedIndex=23;Filter();Snapshot(folder,"art");
+        ToggleStar();Switch(0);Page(-1);if(tiles.Start!=(db.All.Count-1)/Tiles.Count*Tiles.Count)throw new Exception("翻页");
+        quality.SelectedIndex=Library.Featured;categories.SelectedIndex=db.Categories.IndexOf("猫猫");Filter();
+        if(tiles.Rows.Count<12||tiles.Rows.Any(f=>!f.Search.Contains("精选")))throw new Exception("精选分类");
+        Snapshot(folder,"filtered");
+        quality.SelectedIndex=0;categories.SelectedIndex=23;Filter();Snapshot(folder,"art");
         categories.SelectedIndex=22;Filter();Snapshot(folder,"emoji");
         Switch(3);Cycle(0,1);ToggleStar();Snapshot(folder,"maker");
         var original=Expression();
@@ -526,6 +603,14 @@ internal sealed class Pocket : Form {
             faceRoll.PerformClick();
             if(snapshot==Expression())throw new Exception("只换表情");
         }
+        for(int i=0;i<Scenes.Length;i++){
+            Pair(i);var snapshot=Expression();
+            pins[4].Checked=true;var before=leftFace.Build();gestures[1].PerformClick();
+            faceRoll.PerformClick();
+            if(snapshot==Expression()||before!=leftFace.Build()||!leftFace.Locked[4])throw new Exception("双人独立编辑");
+            if(i==2)Snapshot(folder,"duo");
+        }
+        gestures[2].PerformClick();
         custom.Import(gen);SyncCustom();
         if(Expression()!=original)throw new Exception("复杂档导入");
         fields[0].Text="☆";fields[4].Text="◕";fields[6].Text="＾";pins[4].Checked=true;
@@ -539,7 +624,7 @@ internal sealed class Pocket : Form {
             custom.LoadPreset(i);SyncCustom();
             if(!fields.Select(f=>f.Text).SequenceEqual(custom.Value)||custom.Locked.Any(x=>x)||
                 Expression()!=CustomGenerator.Presets[i].Sample)
-                throw new Exception("模板载入失败");
+                throw new Exception("模板载入失败 "+i+" "+string.Join("|",fields.Select(f=>f.Text))+" vs "+string.Join("|",custom.Value));
         }
         Snapshot(folder,"template");
         Mode(false);

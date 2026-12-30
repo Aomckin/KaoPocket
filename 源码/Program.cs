@@ -13,7 +13,7 @@ static class Program {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
 #if TEST
-        return Test(args[0]);
+        try{return Test(args[0]);}catch(Exception error){Console.WriteLine("FAIL "+error.Message);return 1;}
 #else
         bool first;
         using(var singleton=new Mutex(true,@"Local\KaoPocket.67af253c",out first)) {
@@ -39,7 +39,7 @@ static class Program {
         var timer=Stopwatch.StartNew();
         var db=new Library(folder);
         Console.WriteLine("Loaded {0} faces in {1} ms",db.All.Count,timer.ElapsedMilliseconds);
-        Check(db.All.Count==1708&&db.All.Count(x=>x.Text.Contains("\n"))==47,"count");
+        Check(db.All.Count==24500&&db.Categories.Count==57&&db.All.Count(x=>x.Text.Contains("\n"))==47,"count");
         File.WriteAllLines(Path.Combine(folder,"dump.txt"),db.All.Select(x=>Library.Escape(x.Text)),new UTF8Encoding(false));
         for(int i=1;i<db.Categories.Count;i++){
             int n=db.Find(0,i,"").Count;
@@ -56,11 +56,25 @@ static class Program {
         db.Flypy=true;
         Check(db.Find(0,0,"wwqu").First().Text=="(◞‸◟)"&&db.Find(0,0,"wwqv").First().Text=="(◞‸◟)"&&
             db.Find(0,0,"bcbc").First().Text==db.Find(0,0,"baobao").First().Text,"Xiaohe");
+        Check(db.Find(0,0,"被夸了有点不好意思").Any(x=>x.Title=="害羞"),"mood");
+        Check(db.Find(0,0,"不开心").Any(x=>x.Title=="难过"),"negation");
+        Check(db.Find(0,0,"猫猫").Count>200&&db.Find(0,0,"兔兔").Count>10,"animals");
+        Check(db.Find(0,0,"tiaowu").Count>0&&db.Find(0,0,"跳舞").Count>0,"dance");
+        for(int i=1;i<=Library.Grades.Length;i++){
+            var filtered=db.Find(0,0,"",i);
+            Check(filtered.Count>0&&filtered.All(f=>f.Grade==i-1),"grade");
+        }
         var art=db.All.First(x=>x.Text.Contains("\n"));
         Check(db.Toggle(art)&&db.Used(art)&&db.Used(art),"save");
         var saved=new Library(folder);
         Check(saved.Starred(art)&&saved.Recent.Single().Text==art.Text,"persistence");
         saved.Toggle(art);
+        var pick=saved.Find(0,0,"kaixin")[4];
+        Check(saved.Used(pick)&&saved.Find(0,0,"kaixin")[0]==pick,"local ordering");
+        saved.Remember=false;Check(saved.Find(0,0,"kaixin")[0]!=pick,"ordering off");
+        Check(db.Get("(*ˊᵕˋ)(˘ω˘)♡").Grade!=0,"custom grade");
+        Check(db.Find(0,0,"",Library.Featured).Count==4777,"featured");
+        Check(db.ByText.Count>db.All.Count,"original spelling aliases");
         var gen=new Generator();gen.Locked[1]=true;
         for(int i=0;i<200;i++){gen.Roll();Check(gen.Index[1]==0&&gen.Build().Contains("≧"),"locked");}
         var custom=new CustomGenerator();

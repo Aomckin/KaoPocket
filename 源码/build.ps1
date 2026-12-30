@@ -37,8 +37,8 @@ $blue.Dispose()
 $pen.Dispose()
 $bitmap.Dispose()
 $options=@('/nologo','/optimize+','/codepage:65001','/platform:anycpu','/utf8output',"/win32icon:$ico","/resource:$image,cat",
- '/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/resource:faces.tsv,faces','/resource:codes.txt,codes','/resource:poses.tsv,poses',
- '/resource:categories.txt,categories','/resource:tags.txt,tags','/resource:..\LICENSE-kaomojikan.txt,license')
+ '/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/resource:catalog.gz,catalog','/resource:codes.txt,codes','/resource:poses.tsv,poses',
+ '/resource:categories.txt,categories','/resource:..\LICENSE-picker.txt,picker','/resource:..\LICENSE-kaomojiya.txt,kaomojiya','/resource:..\NOTICE-picker.txt,notice','/resource:..\LICENSE-kaomojikan.txt,license')
 if($Test){
     $out=Join-Path $work 'test.exe'
     $options+=@('/target:exe','/define:TEST')
