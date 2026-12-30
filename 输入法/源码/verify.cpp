@@ -56,6 +56,34 @@ int main(){
     for(bool f=0;;f=true){
         q.reset();q.flypy=f;for(auto p="wwqu";*p;++p)q.type(*p);
         CHECK(f ? (q.count&&!wcscmp(q.at(0).text,L"(◞‸◟)")) : q.count==0);
+        auto type=[&](const char* s){q.reset();while(*s)q.type(*s++);};
+        type("sj");CHECK(!q.generated);
+        type("svji");CHECK(q.generated==f);
+        type("suiji");CHECK(q.generated&&q.count==10);
+        q.back();CHECK(!q.generated);
+        q.state=123456;
+        q.type('i');
+        int examples=0;
+        for(int n=0;n<500;n++){
+            CHECK(q.generated&&q.count==10&&q.selected==0);
+            wchar_t saved[10][64];
+            for(int i=0;i<10;i++){
+                const auto& item=q.at(i);
+                CHECK(wcslen(item.text)>4&&wcslen(item.text)<64);
+                for(int j=0;j<i;j++)CHECK(wcscmp(saved[j],item.text)&&wcscmp(q.at(j).label,item.label));
+                wcscpy(saved[i],item.text);
+                if(!wcscmp(item.text,L"(づ｡◕‿‿◕｡)づ"))examples|=1;
+                if(!wcscmp(item.text,L"♡〜(´▽`〜)"))examples|=2;
+                if(!wcscmp(item.text,L"ヽ(*≧ω≦)ﾉ"))examples|=4;
+            }
+            q.page(1);CHECK(q.first()==5);q.page(-1);CHECK(q.first()==0);
+            for(int i=0;i<10;i++)CHECK(!wcscmp(saved[i],q.at(i).text));
+            q.generate();
+            bool changed=false;
+            for(int i=0;i<10;i++)changed|=wcscmp(saved[i],q.at(i).text)!=0;
+            CHECK(changed);
+        }
+        CHECK(examples==7);
         if(f)break;
     }
     Box c;
@@ -82,6 +110,10 @@ int main(){
     CHECK(query("KX"));CHECK(press(VK_ESCAPE));CHECK(equals(L"(◞‸◟)(ಥ﹏ಥ)"));
     SetWindowTextW(c.hwnd,L"");CHECK(query("BAOBAOX"));CHECK(press(VK_BACK));CHECK(press('1'));
     CHECK(equals(L"(づ｡◕‿‿◕｡)づ"));
+    SetWindowTextW(c.hwnd,L"");CHECK(query("SUIJI"));CHECK(press(VK_TAB));
+    CHECK(press(VK_NEXT));CHECK(press('5'));CHECK(GetWindowTextLengthW(c.hwnd)>4);
+    CHECK(!press(VK_TAB));CHECK(query("SUIJI"));CHECK(press(VK_BACK));CHECK(!press(VK_TAB));
+    CHECK(press(VK_ESCAPE));
     CHECK(query("WQ"));key->OnSetFocus(FALSE);CHECK(!press(VK_RETURN));
     CHECK(c.count==1);key->Release();DestroyWindow(c.hwnd);CHECK(unload()==S_OK);FreeLibrary(lib);
     printf("PASS %u-bit: %u codes, DLL exports, TSF fixture, edit text, paging, escape, backspace, focus and release\n",

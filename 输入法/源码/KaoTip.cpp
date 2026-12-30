@@ -20,18 +20,26 @@ struct ProcessorEx : ITfTextInputProcessor {
 static const GUID ProcessorExId={0x6e4e2102,0xf9cd,0x433d,{0xb4,0x96,0x30,0x3c,0xe0,0x3a,0x65,0x07}};
 extern "C" void __cxa_pure_virtual(){abort();}
 
-static const CLSID ClassId={0x2e5ab356,0x5aa7,0x47f1,{0xa4,0x84,0x26,0xe4,0xd1,0xbc,0x3d,0x6e}};
-static const GUID Profile={0x71a4f85a,0xf19e,0x4fc2,{0xab,0x8e,0xef,0xb0,0xbf,0xa7,0x52,0x11}};
+static const CLSID ClassId={0xe7c52c38,0x7855,0x4de7,{0x91,0x3d,0xde,0x38,0x48,0xaf,0x7d,0x06}};
+static const GUID Profile={0xc09d7139,0x8c3f,0x4052,{0x94,0x45,0x46,0x9d,0xad,0xe7,0xd1,0x02}};
 static const GUID Immersive={0x13a016df,0x560b,0x46cd,{0x94,0x7a,0x4c,0x3a,0xf1,0xe0,0xe3,0x5d}};
 static const GUID TrayCap={0x25504fb4,0x7bab,0x4bc1,{0x9c,0x69,0xcf,0x81,0x89,0x0f,0x0e,0xf5}};
 static const wchar_t Title[]=L"颜文字口袋";
-static const wchar_t ClassPath[]=L"SOFTWARE\\Classes\\CLSID\\{2E5AB356-5AA7-47F1-A484-26E4D1BC3D6E}";
-static const wchar_t WindowName[]=L"KaoPocket.Candidates.2e5ab356";
+static const wchar_t ClassPath[]=L"SOFTWARE\\Classes\\CLSID\\{E7C52C38-7855-4DE7-913D-DE3848AF7D06}";
+static const wchar_t WindowName[]=L"KaoPocket.Candidates.e7c52c38";
 static HINSTANCE instance;
 static LONG objects;
 constexpr int pageSize=5;
 struct Entry { const wchar_t *text,*label; };
 struct Lookup { const char* code; unsigned offset,count; };
+struct Blush {const wchar_t *left,*right;};
+struct Gesture {
+    const wchar_t *label,*left,*right;
+    const wchar_t* const* expressions;
+    unsigned expressionCount;
+    const Blush* cheeks;
+    unsigned cheekCount;
+};
 #include "dict.inc"
 
 struct Search {
@@ -39,9 +47,40 @@ struct Search {
     bool flypy=false;
     int length=0,selected=0,count=0;
     unsigned short list[_countof(entries)]={};
+    bool generated=false;
+    static constexpr int batch=10;
+    wchar_t samples[batch][64]={};
+    Entry choices[batch]={};
+    unsigned state=0;
+    unsigned next(unsigned bound){
+        // Keep the sequence local to this IME instance, independent of the host app.
+        if(!state){
+            LARGE_INTEGER tick;
+            QueryPerformanceCounter(&tick);
+            state=(tick.LowPart^GetCurrentThreadId())|1u;
+        }
+        state^=state<<13;state^=state>>17;state^=state<<5;
+        return state%bound;
+    }
+    void generate(){
+        static_assert(_countof(actions)>=batch,"Need ten distinct gestures");
+        unsigned pool[_countof(actions)];
+        for(unsigned i=0;i<_countof(actions);++i)pool[i]=i;
+        for(unsigned i=0;i<batch;++i){
+            unsigned pos=i+next(_countof(actions)-i);
+            const auto& action=actions[pool[pos]];
+            pool[pos]=pool[i];
+            const auto& blush=action.cheeks[next(action.cheekCount)];
+            swprintf(samples[i],_countof(samples[i]),L"%ls%ls%ls%ls%ls",
+                action.left,blush.left,action.expressions[next(action.expressionCount)],blush.right,action.right);
+            choices[i]={samples[i],action.label};
+        }
+        count=batch;selected=0;generated=true;
+    }
     void refresh() {
-        count=0;selected=0;
+        count=0;selected=0;generated=false;
         if(!length)return;
+        if(!strcmp(code,"suiji")||(flypy&&!strcmp(code,"svji"))){generate();return;}
         // Local preference prioritizes Xiaohe. Full pinyin and initials still work.
         bool seen[_countof(entries)]={};
         for(int exact=1;exact>=0;--exact){
@@ -56,7 +95,7 @@ struct Search {
             if(count)break;
         }
     }
-    void reset() {SecureZeroMemory(code,sizeof(code));length=count=selected=0;}
+    void reset() {SecureZeroMemory(code,sizeof(code));length=count=selected=0;generated=false;}
     void type(char c) {if(length<32){code[length++]=c;code[length]=0;refresh();}}
     void back() {if(length){code[--length]=0;refresh();}}
     int first() const {return selected/pageSize*pageSize;}
@@ -65,7 +104,7 @@ struct Search {
         int n=first()+pageSize*step;
         selected=n<0&&count?(count-1)/pageSize*pageSize:n>=count?0:n;
     }
-    const Entry& at(int i) const {return entries[list[i]];}
+    const Entry& at(int i) const {return generated?choices[i]:entries[list[i]];}
 };
 
 struct Lifetime {
@@ -220,6 +259,7 @@ struct Service final:ProcessorEx,ITfKeyEventSink,ITfThreadMgrEventSink,Lifetime 
             return true;
         }
         if(!search.length || c!=ctx)return false;
+        if(key==VK_TAB)return search.generated&&GetKeyState(VK_SHIFT)>=0;
         return (key>='1'&&key<='5')||key==VK_SPACE||key==VK_RETURN||key==VK_ESCAPE||
             key==VK_BACK||key==VK_UP||key==VK_DOWN||key==VK_LEFT||key==VK_RIGHT||
             key==VK_PRIOR||key==VK_NEXT||key==VK_OEM_MINUS||key==VK_OEM_PLUS;
@@ -247,6 +287,7 @@ struct Service final:ProcessorEx,ITfKeyEventSink,ITfThreadMgrEventSink,Lifetime 
         if(k>='A'&&k<='Z')search.type((char)(k-'A'+'a'));
         else if(k==VK_ESCAPE){clear();return S_OK;}
         else if(k==VK_BACK)search.back();
+        else if(k==VK_TAB)search.generate();
         else if(k==VK_UP)search.move(-1);
         else if(k==VK_DOWN)search.move(1);
         else if(k==VK_PRIOR||k==VK_LEFT||k==VK_OEM_MINUS)search.page(-1);
@@ -344,7 +385,9 @@ struct Service final:ProcessorEx,ITfKeyEventSink,ITfThreadMgrEventSink,Lifetime 
             text(item.label,273,y,85,38,13,dim,ui);
         }
         int bottom=40+39*(search.count?pageSize:1);
-        text(failed?L"当前输入框未接受文字，Esc 取消":L"颜文字口袋     1–5 选词    ← → 翻页    Esc 取消",13,bottom,348,31,12,failed?RGB(187,58,74):dim,ui);
+        const wchar_t* hint=search.generated?L"随机 10 个    1–5 选词    ← → 翻页    Tab 换一批":
+            L"颜文字口袋 1.1    1–5 选词    ← → 翻页    Esc 取消";
+        text(failed?L"当前输入框未接受文字，Esc 取消":hint,13,bottom,348,31,12,failed?RGB(187,58,74):dim,ui);
         BitBlt(out,0,0,full.right+1,full.bottom+1,dc,0,0,SRCCOPY);
         SelectObject(dc,prior);DeleteObject(bm);DeleteDC(dc);EndPaint(hwnd,&ps);
     }

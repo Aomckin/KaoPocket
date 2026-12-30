@@ -28,7 +28,7 @@ internal sealed class Library {
     internal static string Fold(string value) {
         return String.Concat(value.ToLowerInvariant().Where(c => !Char.IsWhiteSpace(c)));
     }
-    static IEnumerable<string> Lines(string name) {
+    internal static IEnumerable<string> Lines(string name) {
         using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(name))
         using (var reader = new StreamReader(stream, Encoding.UTF8)) {
             string line;
@@ -176,20 +176,34 @@ internal sealed class Generator {
     }
 }
 
-// Outer decoration, arm, outline, cheek, eye, mouth and the matching right-hand slots.
+// An action defines which side of the face each hand belongs on.
+// Keep the editable hand and outline separate, including for (づ ... )づ.
+internal sealed class Pose {
+    internal readonly string Name;
+    internal readonly string[] Parts,Expressions,Blush;
+    internal readonly bool LeftIn,RightIn;
+
+    internal Pose(string[] row){
+        Name=row[0];LeftIn=row[1]=="L";RightIn=row[1]=="R";
+        Parts=row[2].Split('|');
+        Expressions=row[3].Split('|');
+        Blush=row[4].Replace(',', ' ').Split('|');
+    }
+    internal static string Assemble(string[] v,bool leftIn,bool rightIn){
+        return v[0]+(leftIn?v[2]+v[1]:v[1]+v[2])+v[3]+v[4]+v[5]+v[6]+v[7]
+            +(rightIn?v[9]+v[8]:v[8]+v[9])+v[10];
+    }
+    internal string Sample { get{return Assemble(Parts,LeftIn,RightIn);} }
+}
+
 internal sealed class CustomGenerator {
-    internal static readonly string[][] Presets={
-        new[]{"掀桌","", "", "(╯","","°","□","°","",")","╯","︵ ┻━┻"},
-        new[]{"魔法棒","✧","╰","(","","◕","ヮ","◕","",")","つ","━━☆ﾟ.*･｡ﾟ"},
-        new[]{"猫猫打招呼","", "ฅ","(","=","＾","･ω･","＾","=",")","ﾉ","♡"},
-        new[]{"小熊抱抱","♡","⊂","ʕ","","•","ᴥ","•","","ʔ","⊃","♡"},
-        new[]{"委屈落泪","｡ﾟ","", "(","","ﾟ´","Д","｀ﾟ","",")","","ﾟ｡"},
-        new[]{"撒花","", "", "(ﾉ","","´","ヮ","｀","",")","ﾉ","*:･ﾟ✧"},
-        new[]{"举起双拳","","ᕦ","(","","ò","_","ó","ˇ",")","ᕤ",""},
-        new[]{"星星眼","⋆｡°✩","","꒰","˶","✧","ᗜ","✧","˶","꒱","","✩°｡⋆"}
-    };
+    internal static readonly Pose[] Presets=Library.Lines("poses").Select(line=>new Pose(line.Split('\t'))).ToArray();
+    internal bool LeftIn,RightIn;
+    internal int ActionIndex {get;private set;}
     internal void LoadPreset(int n){
-        Array.Copy(Presets[n],1,Value,0,Value.Length);
+        var pose=Presets[n];
+        ActionIndex=n;LeftIn=pose.LeftIn;RightIn=pose.RightIn;
+        Array.Copy(pose.Parts,Value,Value.Length);
         Array.Clear(Locked,0,Locked.Length);
     }
     internal static readonly string[] Names={
@@ -197,27 +211,24 @@ internal sealed class CustomGenerator {
     };
     internal static readonly string[][] Options={
         new[]{"","✧","♪","♡","Σ","☆","✿","｡ﾟ","⋆","ヽ","～","★","୨","₊˚","˚✧","°˖✧"},
-        new[]{"","ヽ","ヾ","╰","ᕦ","ᕙ","＼","⊂","づ","っ","o","ง","ฅ","╭","┐","ლ"},
+        new[]{"","ヽ","〜","ﾉ","╯","ヾ","╰","ᕦ","ᕙ","＼","⊂","づ","っ","o","ง","ฅ","╭","┐","ლ"},
         new[]{"(","（","[","ʕ","U","꒰","【","〔","〈","〘","|","༼",""},
         new[]{"","｡","*","〃","˶","◍","=","๑","灬","⁄⁄","´","˙",";","#","꒦ິ","✿"},
         new[]{"≧","•","◕","＾","T",">","˘","♡","￣","°","¬","◡","╥","✧","｀","ಠ","◉","◞","•̀","ಥ","ᵔ","´","✖","눈","⌒","⊙","Φ"},
-        new[]{"▽","ω","ᴗ","‿","∀","ヮ","﹏","_","д","ε","o","ᴥ","︿","人","へ","‸","ᗜ","ڡ","益","ロ","3","з","Д","ㅅ","﹃","×","·"},
-        new[]{"≦","•","◕","＾","T","<","˘","♡","￣","°","¬","◡","╥","✧","´","ಠ","◉","◟","•́","ಥ","ᵔ","｀","✖","눈","⌒","⊙","Φ"},
+        new[]{"▽","ω","ᴗ","‿","‿‿","∀","ヮ","﹏","_","д","ε","o","ᴥ","︿","人","へ","‸","ᗜ","ڡ","益","ロ","3","з","Д","ㅅ","﹃","×","·"},
+        new[]{"≦","•","◕","＾","T","<","˘","♡","￣","°","¬","◡","╥","✧","´","ಠ","◉","`","◟","•́","ಥ","ᵔ","｀","✖","눈","⌒","⊙","Φ"},
         new[]{"","｡","*","〃","˶","◍","=","๑","灬","⁄⁄","｀","˙",";","#","꒦ິ","✿"},
         new[]{")","）","]","ʔ","U","꒱","】","〕","〉","〙","|","༽",""},
-        new[]{"","ﾉ","ノ","╯","ᕤ","ᕗ","／","⊃","づ","っ","o","ง","ฅ","╮","┌","ლ"},
+        new[]{"","ﾉ","〜","ノ","╯","ᕤ","ᕗ","／","⊃","づ","っ","o","ง","ฅ","╮","┌","ლ"},
         new[]{"","✧","♪","♡","☆","✿","ﾟ｡","⋆","～","★","୧","˚₊","✧˚","Zzz","︵ ┻━┻","⊃━☆","✧˖°"}
     };
     internal readonly string[] Value=new string[11];
     internal readonly bool[] Locked=new bool[11];
     readonly Random random=new Random();
     internal CustomGenerator(){Reset();}
-    internal void Reset(){
-        Array.Clear(Locked,0,Locked.Length);
-        string[] values={"✧","╰","(","˶","ᵔ","ᗜ","ᵔ","˶",")","╯","♡"};
-        Array.Copy(values,Value,Value.Length);
-    }
+    internal void Reset(){LoadPreset(0);}
     internal void Import(Generator simple) {
+        LeftIn=RightIn=false;ActionIndex=-1;
         Array.Clear(Locked,0,Locked.Length);
         int[] positions={2,4,5,1,0};
         Value[3]=Value[7]="";
@@ -234,16 +245,49 @@ internal sealed class CustomGenerator {
             }
         }
     }
-    internal void Roll() {
-        // Coordinate the outline when both sides are free. All other slots vary independently.
-        for(int i=0;i<Value.Length;i++) {
-            if(Locked[i])continue;
-            if(i==8 && !Locked[2]){Value[i]=Options[8][Array.IndexOf(Options[2],Value[2])];continue;}
-            string[] candidates=Options[i];
-            int next=random.Next(candidates.Length);
-            if((i==0||i==3||i==7||i==10) && random.Next(3)==0)next=0;
-            Value[i]=candidates[next];
+    static readonly int[] Features={4,5,6},Cheeks={3,7};
+    // Prefer a compatible opposite eye/cheek if just one of the pair is pinned.
+    void Vary(string[] combinations,int[] slots){
+        int best=-1,seen=0;
+        string[] pick=null;
+        foreach(string combination in combinations){
+            var parts=combination.Split(' ');
+            int match=0;
+            bool change=false;
+            for(int j=0;j<slots.Length;j++){
+                int slot=slots[j];
+                if(Locked[slot] && Value[slot]==parts[j])match++;
+                if(!Locked[slot] && Value[slot]!=parts[j])change=true;
+            }
+            int score=match*2+(change?1:0);
+            if(score<best)continue;
+            if(score>best){best=score;seen=0;}
+            if(random.Next(++seen)==0)pick=parts;
         }
+        for(int j=0;j<slots.Length;j++)if(!Locked[slots[j]])Value[slots[j]]=pick[j];
     }
-    internal string Build(){return String.Concat(Value);}
+    internal bool Roll(bool faceOnly=false) {
+        string before=Build();
+        if(!faceOnly){
+            // If either hand is locked, retain its placement and the matching gesture.
+            var available=Enumerable.Range(0,Presets.Length).Where(i=>{
+                Pose candidate=Presets[i];
+                if(Locked[1]&&candidate.LeftIn!=LeftIn || Locked[9]&&candidate.RightIn!=RightIn)return false;
+                foreach(int slot in new[]{0,1,2,8,9,10})
+                    if(Locked[slot]&&candidate.Parts[slot]!=Value[slot])return false;
+                return i!=ActionIndex;
+            }).ToArray();
+            if(available.Length>0){
+                ActionIndex=available[random.Next(available.Length)];
+                var pose=Presets[ActionIndex];
+                LeftIn=pose.LeftIn;RightIn=pose.RightIn;
+                foreach(int slot in new[]{0,1,2,8,9,10})Value[slot]=pose.Parts[slot];
+            }
+        }
+        var style=Presets[ActionIndex<0?2:ActionIndex];
+        Vary(style.Expressions,Features);
+        Vary(style.Blush,Cheeks);
+        return Build()!=before;
+    }
+    internal string Build(){return Pose.Assemble(Value,LeftIn,RightIn);}
 }

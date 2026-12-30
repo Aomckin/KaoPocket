@@ -63,6 +63,26 @@ static class Program {
         saved.Toggle(art);
         var gen=new Generator();gen.Locked[1]=true;
         for(int i=0;i<200;i++){gen.Roll();Check(gen.Index[1]==0&&gen.Build().Contains("≧"),"locked");}
+        var custom=new CustomGenerator();
+        var examples=new[]{"(づ｡◕‿‿◕｡)づ","♡〜(´▽`〜)","ヽ(*≧ω≦)ﾉ"};
+        for(int i=0;i<CustomGenerator.Presets.Length;i++){
+            custom.LoadPreset(i);
+            var pose=CustomGenerator.Presets[i];
+            if(i<examples.Length)Check(custom.Build()==examples[i],"gesture sample");
+            for(int n=0;n<100;n++){
+                Check(custom.Roll(true),"new expression");
+                Check(pose.Expressions.Contains(String.Join(" ",custom.Value.Skip(4).Take(3))),"matching features");
+                Check(pose.Blush.Contains(custom.Value[3]+" "+custom.Value[7]),"matching cheeks");
+                foreach(int slot in new[]{0,1,2,8,9,10})Check(custom.Value[slot]==pose.Parts[slot],"retain gesture");
+                Check(custom.LeftIn==pose.LeftIn&&custom.RightIn==pose.RightIn,"retain placement");
+            }
+            custom.Locked[1]=custom.Locked[9]=true;
+            for(int n=0;n<20;n++){
+                custom.Roll();
+                Check(custom.LeftIn==pose.LeftIn&&custom.RightIn==pose.RightIn&&
+                    custom.Value[1]==pose.Parts[1]&&custom.Value[9]==pose.Parts[9],"locked hands");
+            }
+        }
         timer.Restart();for(int i=0;i<100;i++)db.Find(0,0,"哭哭");Console.WriteLine("100 searches: "+timer.ElapsedMilliseconds+" ms");
         using(var pop=new Pocket(new Library(folder),true)){
             pop.CheckUi(folder);

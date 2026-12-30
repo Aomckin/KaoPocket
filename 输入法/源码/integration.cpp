@@ -1,5 +1,6 @@
 // Exercise only the current test thread. Never send input to the desktop.
 #include "KaoTip.cpp"
+#include "test_profile.h"
 #include <richedit.h>
 static void drain(){
     MSG m;
@@ -9,7 +10,8 @@ static void drain(){
     }
 }
 #define STEP(x) do{HRESULT status=(x);if(FAILED(status)){printf("FAIL at %d result=%08lx\n",__LINE__,status);return 1;}}while(0)
-int main(){
+int main(int argc,char** argv){
+    bool directSink=argc==2&&!strcmp(argv[1],"--direct-sink");
     setbuf(stdout,nullptr);
     puts("Starting test editor");
     STEP(OleInitialize(nullptr));
@@ -29,7 +31,8 @@ int main(){
     HRESULT last=pm->GetActiveProfile(GUID_TFCAT_TIP_KEYBOARD,&prev);
     // Only the test process. Do not change session or system defaults.
     puts("Activating test profile");
-    HRESULT activated=pm->ActivateProfile(TF_PROFILETYPE_INPUTPROCESSOR,0x804,ClassId,Profile,nullptr,0x10000004);
+    TestProfile target(pm);
+    HRESULT activated=pm->ActivateProfile(TF_PROFILETYPE_INPUTPROCESSOR,target.language,ClassId,target.guid,nullptr,0x10000004);
     printf("Activation result %08lx\n",activated);
     drain();
     TF_INPUTPROCESSORPROFILE now{};
@@ -43,26 +46,39 @@ int main(){
     printf("ActivateProfile=%08lx, current=%d, active key sink=%d, edit context=%d, focus=%d\n",
         activated,SUCCEEDED(active)&&now.clsid==ClassId,foreground==ClassId,c!=nullptr,GetFocus()==edit);
     bool ok=false;
-    if(foreground==ClassId && c && GetFocus()==edit){
+    if(SUCCEEDED(activated) && SUCCEEDED(active) && now.langid==target.language &&
+       now.guidProfile==target.guid && foreground==ClassId && c && GetFocus()==edit){
         DWORD mode=0,sz=sizeof(mode);
         RegGetValueW(HKEY_CURRENT_USER,L"Software\\KaoPocket",L"Flypy",RRF_RT_REG_DWORD,nullptr,&mode,&sz);
         const char* input=mode==1?"WWQU WEIQU ":"WEIQU ";
-        for(;*input;input++){
-            unsigned k=*input;
+        // An isolated desktop may have a TSF context but no foreground key dispatch.
+        // Only bypass the foreground dispatcher when explicitly requested.
+        ITfKeyEventSink* sink=nullptr;
+        if(directSink){
+            puts("Direct input service test, no foreground keyboard dispatch");
+            STEP(CoCreateInstance(ClassId,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&sink)));
+        }
+        auto press=[&](unsigned k){
             BYTE neutral[256]={};SetKeyboardState(neutral);
             BOOL eaten=FALSE;
             LPARAM lp=1|(MapVirtualKeyW(k,MAPVK_VK_TO_VSC)<<16);
-            HRESULT hr=keys->TestKeyDown(k,lp,&eaten);
+            HRESULT hr=sink?sink->OnTestKeyDown(c,k,lp,&eaten):keys->TestKeyDown(k,lp,&eaten);
             printf("pretest=%d mods=%d\n",eaten,GetKeyState(VK_SHIFT)<0||GetKeyState(VK_MENU)<0||GetKeyState(VK_CONTROL)<0||(GetKeyState(VK_CAPITAL)&1));
-            if(eaten)hr=keys->KeyDown(k,lp,&eaten);
+            if(eaten)hr=sink?sink->OnKeyDown(c,k,lp,&eaten):keys->KeyDown(k,lp,&eaten);
             printf("Step %u hr=%08lx eaten=%d candidate=%d\n",k,hr,eaten,FindWindowW(WindowName,Title)!=nullptr);
-            if(!eaten||FAILED(hr)){printf("Failed to consume test key result=%08lx\n",hr);break;}
-            if(SUCCEEDED(keys->TestKeyUp(k,lp|0xc0000000,&eaten))&&eaten)keys->KeyUp(k,lp|0xc0000000,&eaten);
-        }
+            if(!eaten||FAILED(hr)){printf("Failed to consume test key result=%08lx\n",hr);return false;}
+            lp|=0xc0000000;
+            if(sink){
+                if(SUCCEEDED(sink->OnTestKeyUp(c,k,lp,&eaten))&&eaten)sink->OnKeyUp(c,k,lp,&eaten);
+            }else if(SUCCEEDED(keys->TestKeyUp(k,lp,&eaten))&&eaten)keys->KeyUp(k,lp,&eaten);
+            return true;
+        };
+        auto type=[&](const char* s){while(*s)if(!press(*s++))return false;return true;};
+        bool typed=type(input);
         drain();
         wchar_t text[80]={};
         GetWindowTextW(edit,text,80);
-        ok=!wcscmp(text,mode==1?L"(◞‸◟)(◞‸◟)":L"(◞‸◟)");
+        ok=typed&&!wcscmp(text,mode==1?L"(◞‸◟)(◞‸◟)":L"(◞‸◟)");
         printf("RichEdit inserted %d chars, exact weiqu match=%d\n",(int)wcslen(text),ok);
         if(!ok){
             auto direct=new Edit(c,L"(◞‸◟)");
@@ -72,6 +88,25 @@ int main(){
             TF_STATUS ts{};HRESULT st=c->GetStatus(&ts);
             printf("Client %lu Direct edit result %08lx session %08lx length %d status %08lx dynamic %u\n",client,r,session,GetWindowTextLengthW(edit),st,(unsigned)ts.dwDynamicFlags);
         }
+        auto randomChoice=[&](const char* code,bool lastChoice){
+            SetWindowTextW(edit,L"");
+            if(!type(code))return false;
+            HWND candidate=FindWindowExW(nullptr,nullptr,WindowName,Title);
+            while(candidate&&GetWindowThreadProcessId(candidate,nullptr)!=GetCurrentThreadId())
+                candidate=FindWindowExW(nullptr,candidate,WindowName,Title);
+            if(!candidate||!IsWindowVisible(candidate))return false;
+            if(!(lastChoice?(press(VK_TAB)&&press(VK_NEXT)&&press('5')):press(VK_SPACE)))return false;
+            GetWindowTextW(edit,text,80);
+            for(auto& a:actions)for(unsigned i=0;i<a.expressionCount;i++)for(unsigned j=0;j<a.cheekCount;j++){
+                wchar_t value[64];
+                swprintf(value,64,L"%ls%ls%ls%ls%ls",a.left,a.cheeks[j].left,a.expressions[i],a.cheeks[j].right,a.right);
+                if(!wcscmp(text,value))return true;
+            }
+            return false;
+        };
+        ok=ok&&randomChoice("SUIJI",true)&&(mode!=1||randomChoice("SVJI",false));
+        if(sink){sink->OnSetFocus(FALSE);sink->Release();}
+        printf("Random candidates: suiji + Tab + PgDn + 5, flypy=%lu, passed=%d\n",mode,ok);
     }
     if(c)c->Release();if(document)document->Release();
     if(SUCCEEDED(last)&&prev.dwProfileType)

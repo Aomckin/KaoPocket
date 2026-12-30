@@ -15,6 +15,8 @@ internal sealed class Pocket : Form {
     readonly ComboBox[] fields=new ComboBox[11];
     readonly CheckBox[] pins=new CheckBox[11];
     readonly Button simpleMode,detailMode;
+    readonly Button[] gestures=new Button[3],hands=new Button[2];
+    readonly Button basicRoll,faceRoll,actionRoll;
     readonly Label tip;
     readonly Font previewFont=new Font("Segoe UI",19f);
     readonly Font previewEmoji=new Font("Segoe UI Emoji",19f);
@@ -41,7 +43,7 @@ internal sealed class Pocket : Form {
     int tab,attempts;
     uint sequence;
     string hotKey="";
-    bool leaving,changing,showingMenu;
+    bool leaving,changing;
     internal bool Registered {get{return hotKey.Length>0;}}
     internal string Shortcut {get{return Registered?"Ctrl + Alt + "+hotKey:"未设置热键";}}
     int Px(int n){return (int)Math.Round(n*scale);}
@@ -139,35 +141,43 @@ internal sealed class Pocket : Form {
             locks[i]=Put(basicPane,new CheckBox{Text="锁定",ForeColor=Tiles.Muted},437,y,85,35);
             locks[i].CheckedChanged+=delegate{gen.Locked[j]=locks[j].Checked;};
         }
-        for(int row=0;row<6;row++){
-            AddField(row,15,5+row*43);
-            if(row!=5)AddField(10-row,302,5+row*43);
+        for(int i=0;i<gestures.Length;i++){
+            int index=i;
+            Pose pose=CustomGenerator.Presets[i];
+            gestures[i]=Btn(detailPane,pose.Name+"  "+pose.Sample,15+i*187,1,180,33,()=>{
+                custom.LoadPreset(index);SyncCustom();
+            });
         }
-        Btn(detailPane,"从简单档载入",302,220,137,33,()=>{
+        for(int row=0;row<6;row++){
+            AddField(row,15,39+row*37);
+            if(row!=5)AddField(10-row,302,39+row*37);
+        }
+        Btn(detailPane,"从简单档载入",302,224,137,33,()=>{
             custom.Import(gen);SyncCustom();Info("已载入简单档的表情和锁定状态");
         });
         var presets=new ContextMenuStrip();
-        for(int index=0;index<CustomGenerator.Presets.Length;index++){
+        for(int index=gestures.Length;index<CustomGenerator.Presets.Length;index++){
             int n=index;
             var values=CustomGenerator.Presets[index];
-            presets.Items.Add(values[0]+"     "+String.Concat(values.Skip(1)),null,delegate{
+            presets.Items.Add(values.Name+"     "+values.Sample,null,delegate{
                 custom.LoadPreset(n);SyncCustom();
             });
         }
-        var load=Btn(detailPane,"动作模板 ▾",448,220,121,33,()=>{});
+        var load=Btn(detailPane,"更多动作 ▾",448,224,121,33,()=>{});
         load.Click+=delegate{presets.Show(load,new Point(0,load.Height));};
         load.Disposed+=delegate{presets.Dispose();};
-        Btn(maker,"重置",15,358,95,40,()=>{
+        Btn(maker,"重置",15,358,75,40,()=>{
             if(detailed){custom.Reset();SyncCustom();return;}
             for(int i=0;i<5;i++){locks[i].Checked=false;choices[i].SelectedIndex=0;}Preview();
         });
-        Btn(maker,"随机生成",119,358,132,40,()=>{
-            if((detailed?custom.Locked:gen.Locked).All(x=>x)){Info("请先解除一个锁定");return;}
-            if(detailed){custom.Roll();SyncCustom();return;}
+        basicRoll=Btn(maker,"随机生成",100,358,203,40,()=>{
+            if(gen.Locked.All(x=>x)){Info("请先解除一个锁定");return;}
             gen.Roll();for(int i=0;i<5;i++) choices[i].SelectedIndex=gen.Index[i];Preview();
         });
-        Btn(maker,"只复制",261,358,128,40,()=>Use(true));
-        Accent(Btn(maker,"使用颜文字",399,358,170,40,()=>Use(false)));
+        faceRoll=Btn(maker,"只换表情",100,358,97,40,()=>VaryPose(true));
+        actionRoll=Btn(maker,"随机动作",206,358,97,40,()=>VaryPose(false));
+        Btn(maker,"只复制",313,358,98,40,()=>Use(true));
+        Accent(Btn(maker,"使用颜文字",421,358,148,40,()=>Use(false)));
         tip=TextAt(maker,"",15,402,554,35);
         Mode(false);
         Put(this,status,12,450,380,36);status.TextAlign=ContentAlignment.MiddleLeft;status.ForeColor=Tiles.Blue;
@@ -208,7 +218,6 @@ internal sealed class Pocket : Form {
         menu.Items.Add(copyOnly);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("退出颜文字口袋",null,delegate{leaving=true;Close();Application.ExitThread();});
-        menu.Opening+=delegate{showingMenu=true;};menu.Closed+=delegate{showingMenu=false;};
         tray=new NotifyIcon{Icon=Icon,Text="颜文字口袋",ContextMenuStrip=menu};
         tray.MouseClick+=delegate(object o,MouseEventArgs e){if(e.Button==MouseButtons.Left)Popup(false);};
         Switch(0);
@@ -239,7 +248,15 @@ internal sealed class Pocket : Form {
         var box=choices[i];box.SelectedIndex=(box.SelectedIndex+step+box.Items.Count)%box.Items.Count;
     }
     void AddField(int i,int x,int y) {
-        TextAt(detailPane,CustomGenerator.Names[i],x,y,62,33);
+        if(i==1||i==9){
+            var hand=Btn(detailPane,"",x,y+1,60,30,()=>{
+                if(i==1)custom.LeftIn=!custom.LeftIn;else custom.RightIn=!custom.RightIn;
+                SyncCustom();
+            });
+            hands[i==1?0:1]=hand;
+            hand.ForeColor=Tiles.Blue;
+            fullText.SetToolTip(hand,"点击切换手在括号内或括号外");
+        }else TextAt(detailPane,CustomGenerator.Names[i],x,y,62,33);
         var field=new ComboBox{DropDownStyle=ComboBoxStyle.DropDown,FlatStyle=FlatStyle.Flat,
             MaxLength=10,Font=new Font("Segoe UI",11f),AccessibleName=CustomGenerator.Names[i]};
         field.Items.AddRange(CustomGenerator.Options[i]);
@@ -248,8 +265,19 @@ internal sealed class Pocket : Form {
         pins[i].CheckedChanged+=delegate{if(!syncing)custom.Locked[i]=pins[i].Checked;};
         field.TextChanged+=delegate{if(!syncing){custom.Value[i]=field.Text;Preview();}};
     }
+    void VaryPose(bool faceOnly){
+        if(!custom.Roll(faceOnly))Info("当前组合无法继续变化，试试解除部分锁定");
+        SyncCustom();
+    }
     void SyncCustom(){
         syncing=true;
+        hands[0].Text=custom.LeftIn?"左手·内":"左手·外";
+        hands[1].Text=custom.RightIn?"右手·内":"右手·外";
+        for(int i=0;i<gestures.Length;i++){
+            bool active=custom.ActionIndex==i;
+            gestures[i].ForeColor=active?Tiles.Blue:Tiles.Ink;
+            gestures[i].BackColor=active?Tiles.Tint:Color.White;
+        }
         for(int i=0;i<fields.Length;i++){
             fields[i].Text=custom.Value[i];pins[i].Checked=custom.Locked[i];
         }
@@ -258,9 +286,10 @@ internal sealed class Pocket : Form {
     void Mode(bool value){
         detailed=value;
         basicPane.Visible=!value;detailPane.Visible=value;
+        basicRoll.Visible=!value;faceRoll.Visible=actionRoll.Visible=value;
         simpleMode.BackColor=value?Color.White:Tiles.Tint;simpleMode.ForeColor=value?Tiles.Muted:Tiles.Blue;
         detailMode.BackColor=value?Tiles.Tint:Color.White;detailMode.ForeColor=value?Tiles.Blue:Tiles.Muted;
-        tip.Text=value?"左右部件可单独输入或下拉选择，留空即可移除。锁定后随机时保留。":
+        tip.Text=value?"点左手、右手切换内外。只换表情会保留手势和装饰。":
             "左右成对调整。锁定喜欢的部件，再随机组合其余部分。";
         status.Hide();SyncCustom();
     }
@@ -292,7 +321,7 @@ internal sealed class Pocket : Form {
     void Footer() {
         int n=tiles.Rows.Count;
         pager.Text=n==0?"0 / 0":(tiles.Start/Tiles.Count+1)+" / "+((n+Tiles.Count-1)/Tiles.Count);
-        hint.Text=n+" 条    ↑↓←→ 选择    "+(copyOnly.Checked||target==IntPtr.Zero?"Enter 复制":"Enter 粘贴    Ctrl+Enter 复制")+"    Esc 隐藏";
+        hint.Text=n+" 条    ↑↓←→ 选择    "+(copyOnly.Checked||target==IntPtr.Zero?"Enter 复制":"Enter 粘贴    Ctrl+Enter 复制")+"    × 收起";
     }
     void Page(int d) {
         if(tiles.Rows.Count==0)return;
@@ -314,20 +343,22 @@ internal sealed class Pocket : Form {
     void Use(bool onlyCopy) {
         var f=Selected;if(f==null)return;
         if(string.IsNullOrWhiteSpace(f.Text)){Info("请先添加表情部件");return;}
+        pasteTimer.Stop();
         try {
-            Clipboard.SetDataObject(f.Text,true,4,20);
+            if(!testing)Clipboard.SetDataObject(f.Text,true,4,20);
             sequence=Native.GetClipboardSequenceNumber();
         } catch(ExternalException) {Info("剪贴板正忙，请重试");return;}
         if(!db.Used(f))Warn("无法保存最近使用记录");
-        bool paste=!onlyCopy&&!copyOnly.Checked&&focus!=IntPtr.Zero;
-        Dismiss();
-        if(paste){attempts=0;pasteTimer.Start();}
-        else if(!onlyCopy&&!copyOnly.Checked)Warn("已复制，请在输入框中按 Ctrl + V 粘贴。");
+        if(onlyCopy||copyOnly.Checked){Info("已复制");return;}
+        if(focus==IntPtr.Zero || !Native.IsWindowVisible(target) || !Native.SetForegroundWindow(target)){
+            Info("已复制，请在输入框中按 Ctrl + V 粘贴。");return;
+        }
+        status.Hide();attempts=0;pasteTimer.Start();
     }
     void TryPaste() {
         if(++attempts<7 && (ModifierKeys!=Keys.None || Native.GetForegroundWindow()!=target))return;
         pasteTimer.Stop();
-        if(!Native.Paste(target,focus,sequence))Warn(Native.GetClipboardSequenceNumber()!=sequence?
+        if(!testing && !Native.Paste(target,focus,sequence))Info(Native.GetClipboardSequenceNumber()!=sequence?
             "剪贴板已变化，已取消粘贴。":"未能粘贴到原窗口，请手动按 Ctrl + V。");
     }
     Point Within(Point wanted,Rectangle area) {
@@ -368,8 +399,10 @@ internal sealed class Pocket : Form {
         };
     }
     internal void Popup(bool capture) {
-        pasteTimer.Stop();
-        if(Visible){Dismiss();return;}
+        if(Visible){
+            if(capture)Dismiss();else Activate();
+            return;
+        }
         target=capture?Native.GetForegroundWindow():IntPtr.Zero;
         focus=Native.FocusOf(target);
         if(focus==IntPtr.Zero || target==Handle){target=focus=IntPtr.Zero;}
@@ -379,17 +412,23 @@ internal sealed class Pocket : Form {
         Show();Native.SetForegroundWindow(Handle);Activate();search.Focus();
     }
     void Dismiss() {
+        pasteTimer.Stop();
+        bool restore=Native.GetForegroundWindow()==Handle;
         Hide();
-        if(target!=IntPtr.Zero && Native.IsWindowVisible(target))Native.SetForegroundWindow(target);
-    }
-    protected override void OnDeactivate(EventArgs e) {
-        base.OnDeactivate(e);
-        if(Visible && !showingMenu && !testing)Hide();
+        if(restore && target!=IntPtr.Zero && Native.IsWindowVisible(target))Native.SetForegroundWindow(target);
     }
     protected override void OnPaint(PaintEventArgs e) {
         base.OnPaint(e);e.Graphics.DrawRectangle(Pens.LightSteelBlue,0,0,Width-1,Height-1);
     }
     protected override void WndProc(ref Message m) {
+        // WM_MOUSEACTIVATE arrives before a click transfers focus to the panel.
+        // Don't redirect a later selection to a previously used chat window.
+        if(m.Msg==0x21 && target!=IntPtr.Zero){
+            var active=Native.GetForegroundWindow();
+            if(active!=Handle && (active!=target || Native.FocusOf(target)!=focus)){
+                pasteTimer.Stop();target=focus=IntPtr.Zero;Footer();
+            }
+        }
         if(m.Msg==0x8002){m.Result=Registered?(IntPtr)hotKey[0]:IntPtr.Zero;return;}
         if(m.Msg==Hot && Registered && m.WParam.ToInt32()==hotKey[0]){Popup(true);return;}
         if(m.Msg==0x8001){if(!Visible)Popup(false);else Activate();return;}
@@ -403,7 +442,6 @@ internal sealed class Pocket : Form {
            fields.Any(c=>c!=null && (c.DroppedDown || (c.ContainsFocus && Native.Composing(Native.FocusOf(Handle)))))||
            (search.Focused&&Native.Composing(search.Handle)))return base.ProcessCmdKey(ref m,keys);
         switch(keys) {
-            case Keys.Escape:Dismiss();return true;
             case Keys.Enter:Use(false);return true;
             case Keys.Control|Keys.Enter:Use(true);return true;
             case Keys.Control|Keys.D:ToggleStar();return true;
@@ -464,7 +502,8 @@ internal sealed class Pocket : Form {
         StorePoint(area);
         if(RestorePoint(area)!=Location || RestorePoint(new Rectangle(0,0,Width,Height))!=Point.Empty)
             throw new Exception("窗口位置恢复");
-        Location=new Point(-20000,-20000);TopMost=false;
+        Location=new Point(-20000,-20000);
+        if(!TopMost)throw new Exception("面板应保持置顶");
         Show();Application.DoEvents();
         Snapshot(folder,"main");
         search.Text="委屈";if(!tiles.Rows.Any(x=>x.Text=="(◞‸◟)"))throw new Exception("搜索");
@@ -474,7 +513,20 @@ internal sealed class Pocket : Form {
         categories.SelectedIndex=22;Filter();Snapshot(folder,"emoji");
         Switch(3);Cycle(0,1);ToggleStar();Snapshot(folder,"maker");
         var original=Expression();
-        Mode(true);custom.Import(gen);SyncCustom();
+        Mode(true);
+        for(int i=0;i<gestures.Length;i++){
+            gestures[i].PerformClick();
+            if(Expression()!=CustomGenerator.Presets[i].Sample)throw new Exception("动作快捷键");
+            if(i==0)Snapshot(folder,"gestures");
+            string snapshot=Expression();
+            int hand=i==1?1:0;
+            hands[hand].PerformClick();
+            if(snapshot==Expression())throw new Exception("手势位置");
+            hands[hand].PerformClick();
+            faceRoll.PerformClick();
+            if(snapshot==Expression())throw new Exception("只换表情");
+        }
+        custom.Import(gen);SyncCustom();
         if(Expression()!=original)throw new Exception("复杂档导入");
         fields[0].Text="☆";fields[4].Text="◕";fields[6].Text="＾";pins[4].Checked=true;
         if(Expression()!="☆ヽ(｡◕▽＾｡)ﾉ✧")throw new Exception("左右独立输入 "+Expression());
@@ -485,7 +537,8 @@ internal sealed class Pocket : Form {
         Mode(true);if(Expression()!=randomFace)throw new Exception("复杂档保留");
         for(int i=0;i<CustomGenerator.Presets.Length;i++){
             custom.LoadPreset(i);SyncCustom();
-            if(String.Concat(fields.Select(f=>f.Text))!=Expression()||custom.Locked.Any(x=>x))
+            if(!fields.Select(f=>f.Text).SequenceEqual(custom.Value)||custom.Locked.Any(x=>x)||
+                Expression()!=CustomGenerator.Presets[i].Sample)
                 throw new Exception("模板载入失败");
         }
         Snapshot(folder,"template");
@@ -514,7 +567,29 @@ internal sealed class Pocket : Form {
             if(Native.SameTarget(other.Handle,field.Handle,Native.GetClipboardSequenceNumber()))
                 throw new Exception("focus guard");
             Console.WriteLine("Captured input: "+(target==other.Handle && focus==field.Handle));
-            Dismiss();Application.DoEvents();
+            search.Text="开心";Page(1);
+            int start=tiles.Start;
+            Native.SetForegroundWindow(other.Handle);field.Focus();Application.DoEvents();
+            if(!Visible||!TopMost||Native.GetForegroundWindow()!=other.Handle)
+                throw new Exception("失去焦点后未保持面板");
+            Native.SetForegroundWindow(Handle);search.Focus();Application.DoEvents();
+            Use(true);
+            if(!Visible||pasteTimer.Enabled||!search.Focused)throw new Exception("只复制后面板状态");
+            for(int i=0;i<2;i++){
+                Use(false);
+                if(!pasteTimer.Enabled)throw new Exception("粘贴未启动");
+                TryPaste();Application.DoEvents();
+                if(!Visible||!TopMost||search.Text!="开心"||tiles.Start!=start||
+                    !Native.SameTarget(target,focus,sequence))throw new Exception("连续粘贴时面板或焦点变化");
+                if(i==0){Native.SetForegroundWindow(Handle);search.Focus();Application.DoEvents();}
+            }
+            Native.PostMessage(Handle,Hot,(IntPtr)hotKey[0],IntPtr.Zero);Application.DoEvents();
+            if(Visible||Native.GetForegroundWindow()!=other.Handle)throw new Exception("后台快捷键收起");
+            Popup(true);Application.DoEvents();
+            Controls.OfType<Panel>().SelectMany(p=>p.Controls.OfType<Button>()).Single(b=>b.Text=="×").PerformClick();
+            Application.DoEvents();
+            if(Visible)throw new Exception("关闭按钮收起");
+            Console.WriteLine("Topmost, focus loss, copy, repeated paste focus, search, paging, hotkey and close OK");
             Console.WriteLine("Focus restored: "+Native.SameTarget(other.Handle,field.Handle,Native.GetClipboardSequenceNumber()));
             if(target!=other.Handle || focus!=field.Handle || !Native.SameTarget(target,focus,Native.GetClipboardSequenceNumber()))
                 throw new Exception("target focus not restored");

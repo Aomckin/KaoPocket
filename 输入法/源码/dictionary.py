@@ -85,7 +85,41 @@ if len(sys.argv)>2:
                 print(code,','.join(map(str,sorted(values,key=lambda n:values[n]))),file=f)
 def quote(s):
     return 'L' + json.dumps(s,ensure_ascii=False)
+
+def write_poses(f):
+    # Keep the same gestures as the desktop editor. Validate every possible
+    # combination before emitting the components used by the native IME.
+    all_text = set()
+    poses = []
+    for i,line in enumerate(read('poses.tsv')):
+        name,inside,parts,expressions,blush=line.split('\t')
+        v=parts.split('|')
+        assert len(v)==11 and inside in ('L','R','-')
+        left=v[0]+(v[2]+v[1] if inside=='L' else v[1]+v[2])
+        right=(v[9]+v[8] if inside=='R' else v[8]+v[9])+v[10]
+        faces=expressions.split('|')
+        cheeks=blush.split('|')
+        assert all(len(s.split(' '))==3 for s in faces)
+        assert all(len(s.split(','))==2 for s in cheeks)
+        assert ' '.join(v[4:7]) in faces and v[3]+','+v[7] in cheeks
+        for eyes in faces:
+            for pair in cheeks:
+                a,b=pair.split(',')
+                value=left+a+eyes.replace(' ','')+b+right
+                assert len(value.encode('utf-16-le'))<128 and value not in all_text,value
+                all_text.add(value)
+        print('static const wchar_t* const faces%d[]={'%i+
+            ','.join(quote(s.replace(' ','')) for s in faces)+'};',file=f)
+        print('static const Blush blush%d[]={'%i+
+            ','.join('{'+','.join(quote(item) for item in pair.split(','))+'}' for pair in cheeks)+'};',file=f)
+        poses.append('{%s,%s,%s,faces%d,%d,blush%d,%d},'%
+            (quote(name),quote(left),quote(right),i,len(faces),i,len(cheeks)))
+    assert len(poses)>=10 and '@svji' in codes('随机') and 'suiji' in codes('随机')
+    print('static const Gesture actions[]={',*poses,'};',sep='\n',file=f)
+    print('Actions:',len(poses),'distinct generated expressions:',len(all_text))
+
 with Path(sys.argv[1]).open('w',encoding='utf-8',newline='\n') as f:
+    write_poses(f)
     print('static const Entry entries[] = {',file=f)
     for value,title in faces:
         print('{'+quote(value.replace('\n','\r\n'))+','+quote(title)+'},',file=f)
