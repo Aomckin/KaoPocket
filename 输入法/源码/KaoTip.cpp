@@ -20,13 +20,13 @@ struct ProcessorEx : ITfTextInputProcessor {
 static const GUID ProcessorExId={0x6e4e2102,0xf9cd,0x433d,{0xb4,0x96,0x30,0x3c,0xe0,0x3a,0x65,0x07}};
 extern "C" void __cxa_pure_virtual(){abort();}
 
-static const CLSID ClassId={0x400ff529,0x5a0b,0x4455,{0x89,0x73,0x37,0x00,0x19,0x71,0x23,0xd1}};
-static const GUID Profile={0x735f1bbb,0xeee5,0x45dd,{0xa6,0xf6,0xda,0x4c,0x8f,0x77,0x21,0x71}};
+static const CLSID ClassId={0x31044246,0x3655,0x4daf,{0xa1,0xed,0x74,0x4c,0x54,0x9e,0x11,0xa6}};
+static const GUID Profile={0x2a4b8300,0xd661,0x415d,{0x95,0xaf,0x80,0xdc,0xfe,0xb3,0xd2,0x3b}};
 static const GUID Immersive={0x13a016df,0x560b,0x46cd,{0x94,0x7a,0x4c,0x3a,0xf1,0xe0,0xe3,0x5d}};
 static const GUID TrayCap={0x25504fb4,0x7bab,0x4bc1,{0x9c,0x69,0xcf,0x81,0x89,0x0f,0x0e,0xf5}};
 static const wchar_t Title[]=L"颜文字口袋";
-static const wchar_t ClassPath[]=L"SOFTWARE\\Classes\\CLSID\\{400FF529-5A0B-4455-8973-3700197123D1}";
-static const wchar_t WindowName[]=L"KaoPocket.Candidates.400ff529";
+static const wchar_t ClassPath[]=L"SOFTWARE\\Classes\\CLSID\\{31044246-3655-4DAF-A1ED-744C549E11A6}";
+static const wchar_t WindowName[]=L"KaoPocket.Candidates.31044246";
 static HINSTANCE instance;
 static LONG objects;
 constexpr int pageSize=5;
@@ -459,9 +459,9 @@ struct Service final:ProcessorEx,ITfKeyEventSink,ITfThreadMgrEventSink,Lifetime 
             wchar_t path[MAX_PATH]={};
             DWORD n=GetModuleFileNameW(instance,path,MAX_PATH);
             wchar_t* file=n&&n<MAX_PATH?wcsrchr(path,L'\\'):nullptr;
-            if(file&&file-path+22<MAX_PATH&&!_wcsicmp(file+1,sizeof(void*)==8?L"KaoTip13-64.dll":L"KaoTip13-32.dll")){
-                wcscpy(file+1,L"KaoPocket13.exe");
-                wchar_t args[]=L"KaoPocket13.exe --generator";
+            if(file&&file-path+22<MAX_PATH&&!_wcsicmp(file+1,sizeof(void*)==8?L"KaoTip131-64.dll":L"KaoTip131-32.dll")){
+                wcscpy(file+1,L"KaoPocket131.exe");
+                wchar_t args[]=L"KaoPocket131.exe --generator";
                 STARTUPINFOW si{};si.cb=sizeof(si);PROCESS_INFORMATION pi{};
                 wchar_t folder[MAX_PATH];wcscpy(folder,path);folder[file-path]=0;
                 if(CreateProcessW(path,args,nullptr,nullptr,FALSE,0,nullptr,folder,&si,&pi)){
@@ -577,7 +577,7 @@ struct Service final:ProcessorEx,ITfKeyEventSink,ITfThreadMgrEventSink,Lifetime 
         }
         int bottom=40+39*(search.count?pageSize:1);
         fill({px(6),px(bottom),px(362),px(bottom+32)},RGB(246,247,255));
-        text(L"颜文字口袋 1.3",14,bottom,118,32,13,dim,ui);
+        text(L"颜文字口袋 1.3.1",14,bottom,118,32,13,dim,ui);
         text(L"收藏",146,bottom,54,32,14,search.view==Search::Stars?dark:accent,ui);
         text(L"最近",218,bottom,54,32,14,search.view==Search::Recent?dark:accent,ui);
         text(L"生成器",289,bottom,68,32,14,accent,ui);

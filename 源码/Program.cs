@@ -17,10 +17,11 @@ static class Program {
         try{return Test(args[0]);}catch(Exception error){Console.WriteLine("FAIL "+error.Message);return 1;}
 #else
         if(args.Any(a=>new[]{"--setup","--install","--remove","--machine","--check"}.Contains(a)))return Setup.Run(args);
-        bool generator=args.Contains("--generator");
+        bool generator=args.Contains("--generator"),tray=args.Contains("--tray");
         bool first;
         using(var singleton=new Mutex(true,@"Local\KaoPocket.67af253c",out first)) {
             if(!first) {
+                if(tray)return 0;
                 IntPtr h=Native.FindWindow(null,Pocket.Caption);
                 if(h!=IntPtr.Zero)Native.PostMessage(h,generator?0x8003:0x8001,IntPtr.Zero,IntPtr.Zero);
                 return 0;
@@ -28,8 +29,7 @@ static class Program {
             var folder=DataFolder;
             using(var window=new Pocket(new Library(folder,new SharedLists(folder)),false)){
                 if(generator)window.OpenGenerator();
-                else if(args.Contains("--tray"))window.Warn("已在托盘运行，按 "+window.Shortcut+" 打开。");
-                else window.Popup(false);
+                else if(!tray)window.Popup(false);
                 Application.Run();
             }
         }
@@ -39,6 +39,18 @@ static class Program {
 #if TEST
     static void Check(bool value,string title){if(!value)throw new Exception(title);}
     static void CheckShared(string folder,string kit){
+        try{
+            Setup.UpdateStartup(true);
+            Check(Setup.StartsAtLogin(),"startup registration");
+            Setup.UpdateStartup(false);
+            Check(!Setup.StartsAtLogin(),"startup removal");
+            using(var test=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(Setup.RunKey,true))
+                test.SetValue("KaoPocket","different version");
+            Setup.UpdateStartup(false);
+            using(var test=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(Setup.RunKey))
+                Check((string)test.GetValue("KaoPocket")=="different version","uninstall isolation");
+            Console.WriteLine("PASS startup");
+        }finally{Microsoft.Win32.Registry.CurrentUser.DeleteSubKey(Setup.RunKey,false);}
         const string key=@"Software\KaoPocket\TestLibrary13";
         const string sample="(◞‸◟)\\\n♡";
         var own=Microsoft.Win32.Registry.CurrentUser;

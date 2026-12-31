@@ -249,9 +249,22 @@ internal sealed class Pocket : Form {
         menu.Items.Add(scheme);
         var manage=new ToolStripMenuItem("管理输入法…");
         menu.Items.Add(manage);
+        var startup=new ToolStripMenuItem("登录时启动托盘");
+        menu.Items.Add(startup);
         menu.Opening+=delegate{
-            try{manage.Text=Setup.Installed()?"输入法已安装 · 管理…":"安装或更新输入法…";}
-            catch(Exception){manage.Text="管理输入法…";}
+            try{
+                bool installed=!testing&&Setup.Installed();
+                manage.Text=installed?"输入法已安装 · 管理…":"安装或更新输入法…";
+                startup.Visible=installed;
+                startup.Checked=installed&&Setup.StartsAtLogin();
+            }catch(Exception){manage.Text="管理输入法…";startup.Visible=false;}
+        };
+        startup.Click+=delegate{
+            if(testing)return;
+            try{
+                Setup.SetStartup(!startup.Checked);
+                startup.Checked=Setup.StartsAtLogin();
+            }catch(Exception e){Warn("无法更新登录启动设置："+e.Message);}
         };
         manage.Click+=delegate{
             if(!testing)Setup.Run(new[]{"--setup"});

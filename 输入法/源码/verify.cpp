@@ -50,6 +50,11 @@ int main(int argc,char** argv){
     for(int i=0;i<(int)_countof(entries);i++)CHECK(Search::faceId(entries[i].text)==i);
     HMODULE lib=LoadLibraryW(sizeof(void*)==8?L"KaoTip64.dll":L"KaoTip32.dll");
     CHECK(lib);
+    const int iconSizes[]={16,20,24,32,48,64};
+    for(int side : iconSizes){
+        auto icon=(HICON)LoadImageW(lib,MAKEINTRESOURCEW(1),IMAGE_ICON,side,side,0);
+        CHECK(icon);DestroyIcon(icon);
+    }
     auto factoryFn=(decltype(&DllGetClassObject))GetProcAddress(lib,"DllGetClassObject");
     auto unload=(decltype(&DllCanUnloadNow))GetProcAddress(lib,"DllCanUnloadNow");
     CHECK(factoryFn&&unload&&GetProcAddress(lib,"DllRegisterServer")&&GetProcAddress(lib,"DllUnregisterServer"));

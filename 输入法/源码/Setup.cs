@@ -11,7 +11,7 @@ using Microsoft.Win32;
 
 [assembly:AssemblyTitle("颜文字口袋 · KaoPocket")]
 [assembly:AssemblyProduct("颜文字口袋")]
-[assembly:AssemblyVersion("1.3.0.0")]
+[assembly:AssemblyVersion("1.3.1.0")]
 internal static class Setup {
     const string Name="颜文字口袋输入法";
     // A running application can retain the old in-process service even after
@@ -25,9 +25,12 @@ internal static class Setup {
     const string V12Cls="{D79FFEBD-9829-4F17-987D-948106A07161}";
     const string V12Input="0x0804:"+V12Cls+"{DA238B16-13ED-44BC-95EC-27E727486A40}";
     const string V12Separate="0x040f:"+V12Cls+"{CB5EF84F-578A-4710-9E22-50CB97C84760}";
-    const string Cls="{400FF529-5A0B-4455-8973-3700197123D1}";
-    const string InputId="0x0804:"+Cls+"{735F1BBB-EEE5-45DD-A6F6-DA4C8F772171}";
-    const string SeparateGuid="{AAE9DCA0-1FAD-4FA3-8142-5B0021834C09}";
+    const string V13Cls="{400FF529-5A0B-4455-8973-3700197123D1}";
+    const string V13Input="0x0804:"+V13Cls+"{735F1BBB-EEE5-45DD-A6F6-DA4C8F772171}";
+    const string V13Separate="0x040f:"+V13Cls+"{AAE9DCA0-1FAD-4FA3-8142-5B0021834C09}";
+    const string Cls="{31044246-3655-4DAF-A1ED-744C549E11A6}";
+    const string InputId="0x0804:"+Cls+"{2A4B8300-D661-415D-95AF-80DCFEB3D23B}";
+    const string SeparateGuid="{D09D0C21-5EBF-4054-AF0A-A1F66F946413}";
     const string SeparateId="0x040f:"+Cls+SeparateGuid;
     const string ProfileKey=@"SOFTWARE\Microsoft\CTF\TIP\"+Cls+@"\LanguageProfile\";
     const string SeparateKey=ProfileKey+@"0x0000040f\"+SeparateGuid;
@@ -72,15 +75,23 @@ internal static class Setup {
         }
         return false;
     }
+    // After sign-in the language list can omit a TSF-only language like 040f.
+    // Check the enabled profile as well when discovering existing installations.
+    static bool Enabled(string tip){
+        if(Listed(tip))return true;
+        string key=@"Software\Microsoft\CTF\TIP\"+tip.Substring(7,38)+
+            @"\LanguageProfile\0x0000"+tip.Substring(2,4)+@"\"+tip.Substring(45);
+        using(var p=Registry.CurrentUser.OpenSubKey(key))return p!=null&&Object.Equals(p.GetValue("Enable"),1);
+    }
     static void UseProfile(bool separate){
         string chosen=separate?SeparateId:InputId,old=separate?InputId:SeparateId;
-        bool already=Listed(chosen);
-        var previous=new[]{old,V12Input,V12Separate,PreviousInput,PreviousSeparate,LegacyInput,LegacySeparate}.Where(Listed).ToArray();
+        bool already=Enabled(chosen);
+        var previous=new[]{old,V13Input,V13Separate,V12Input,V12Separate,PreviousInput,PreviousSeparate,LegacyInput,LegacySeparate}.Where(Enabled).ToArray();
         try{
             if(!InstallLayoutOrTip(chosen,0)||!Listed(chosen))
                 throw new Exception("未能启用新版输入法。");
             foreach(var tip in previous)
-                if(Listed(tip)&&(!InstallLayoutOrTip(tip,1)||Listed(tip)))
+                if(!InstallLayoutOrTip(tip,1)||Listed(tip))
                     throw new Exception("未能停用旧输入项。");
             if(!Listed(chosen))throw new Exception("输入方案切换失败。");
         }catch{
@@ -96,7 +107,31 @@ internal static class Setup {
     static extern bool InstallLayoutOrTip(string id, uint flags);
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
     static extern bool MoveFileEx(string name,string dest,uint flags);
-    static string FileOf(int bits) {return Path.Combine(Root,bits==0?"KaoPocket13.exe":"KaoTip13-"+bits+".dll");}
+    static string FileOf(int bits) {return Path.Combine(Root,bits==0?"KaoPocket131.exe":"KaoTip131-"+bits+".dll");}
+#if TEST
+    internal static readonly string RunKey=@"Software\KaoPocket\TestRun-"+Guid.NewGuid().ToString("N");
+#else
+    const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
+#endif
+    const string Preferences=@"Software\KaoPocket";
+    const string StartupName="KaoPocket";
+    static string TrayCommand {get{return "\""+FileOf(0)+"\" --tray";}}
+    internal static bool StartsAtLogin(){
+        using(var key=Registry.CurrentUser.OpenSubKey(RunKey))
+            return key!=null&&Object.Equals(key.GetValue(StartupName),TrayCommand);
+    }
+    internal static void UpdateStartup(bool enable){
+        using(var key=Registry.CurrentUser.CreateSubKey(RunKey)){
+            if(enable)key.SetValue(StartupName,TrayCommand,RegistryValueKind.String);
+            else if(Object.Equals(key.GetValue(StartupName),TrayCommand))key.DeleteValue(StartupName,false);
+        }
+    }
+    internal static void SetStartup(bool enable){
+        if(enable&&!Installed())throw new InvalidOperationException("请先安装输入法。");
+        UpdateStartup(enable);
+        using(var prefs=Registry.CurrentUser.CreateSubKey(Preferences))
+            prefs.SetValue("StartAtLogin",enable?1:0,RegistryValueKind.DWord);
+    }
     static byte[] Bytes(int bits) {
         if(bits==0)return File.ReadAllBytes(Application.ExecutablePath);
         using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("tip"+bits))
@@ -185,11 +220,11 @@ internal static class Setup {
         bool quiet=args.Contains("--quiet"),remove=args.Contains("--remove");
         try {
             if(!Environment.Is64BitOperatingSystem)throw new Exception("此安装包适用于 64 位 Windows。");
-            bool separate=args.Contains("--separate")||(!args.Contains("--chinese")&&(Listed(SeparateId)||Listed(V12Separate)||Listed(PreviousSeparate)||Listed(LegacySeparate)));
+            bool separate=args.Contains("--separate")||(!args.Contains("--chinese")&&(Enabled(SeparateId)||Enabled(V13Separate)||Enabled(V12Separate)||Enabled(PreviousSeparate)||Enabled(LegacySeparate)));
             if(args.Contains("--machine")){Machine(remove,separate);return 0;}
             if(args.Contains("--check"))return Installed()?0:10;
             if(!args.Contains("--install")&&!remove) {
-                var answer=MessageBox.Show("是　安装或切换颜文字口袋的语种\n否　卸载颜文字口袋输入法\n取消　退出\n\n安装会在 Program Files 下注册文本服务，仅为当前用户启用，不改变默认输入法。",Name,MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question);
+                var answer=MessageBox.Show("是　安装或切换颜文字口袋的语种\n否　卸载颜文字口袋输入法\n取消　退出\n\n安装会在 Program Files 下注册文本服务，仅为当前用户启用，不改变默认输入法。首次安装默认登录时启动托盘，可在菜单中关闭。",Name,MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question);
                 if(answer==DialogResult.Cancel)return 0;
                 remove=answer==DialogResult.No;
                 if(!remove){
@@ -202,7 +237,7 @@ internal static class Setup {
                 if(remove&&MessageBox.Show("确认移除颜文字口袋输入法？桌面工具和收藏不会被删除。",Name,MessageBoxButtons.OKCancel)!=DialogResult.OK)return 0;
             }
             if(remove){
-                var active=new[]{SeparateId,InputId}.Where(Listed).ToArray();
+                var active=new[]{SeparateId,InputId}.Where(Enabled).ToArray();
                 bool done=false;
                 try{
                     foreach(string tip in active)
@@ -210,6 +245,7 @@ internal static class Setup {
                     int code=Elevate(true,quiet,separate);
                     if(code!=0)return code;
                     done=true;
+                    UpdateStartup(false);
                 }finally{if(!done && Installed())foreach(string tip in active)InstallLayoutOrTip(tip,0);}
             }else{
                 if(!Installed()||!Current(0)||!Current(32)||!Current(64)||(separate&&!SeparateRegistered())){
@@ -219,12 +255,14 @@ internal static class Setup {
                     throw new Exception("输入法文件或注册信息与安装包不一致，请重新安装。");
                 new SharedLists(Program.DataFolder);
                 UseProfile(separate);
+                using(var prefs=Registry.CurrentUser.OpenSubKey(Preferences))
+                    UpdateStartup(prefs==null||!Object.Equals(prefs.GetValue("StartAtLogin"),0));
             }
             if(!quiet){
                 string how=separate?"用左 Alt + Shift 切换到冰岛语分组的「颜文字口袋」。":
                     "用 Win + 空格选择「颜文字口袋」。";
                 MessageBox.Show(remove?"已卸载。正在使用的组件可能需要重启后清理。":
-                    how+"按 F2 收藏候选，点击候选栏的「生成器」打开面板。\n\n已打开的应用可能还在使用旧版。如果看不到生成器入口，请保存工作，完全退出该应用后再打开。",Name);
+                    how+"按 F2 收藏候选，点击候选栏的「生成器」打开面板。\n\n已打开的应用可能还在使用旧版。如果看不到蓝猫图标，请保存工作，完全退出该应用后再打开。",Name);
             }
             return 0;
         }catch(Win32Exception e){
