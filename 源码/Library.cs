@@ -215,6 +215,17 @@ internal sealed class Generator {
         new[]{"ヽ ﾉ"," ","⊂ ⊃","ヾ ﾉ"," っ","╰ ╯"," ﾉ","ᕦ ᕤ","o o","っ っ","ᕙ ᕗ","＼ ／"},
         new[]{" ✧"," "," ♡"," ☆","♪ ♪","♡ ♡"," ✿"," Zzz","Σ ","✧ ✧"," ｡ﾟ"," ~"}
     };
+    // The first five rows contain parts, followed by eye/mouth triples observed
+    // in the catalog. Keep the original choices first for existing presets.
+    internal static readonly int[][] Matches;
+    static Generator(){
+        var rows=Library.Lines("parts").Select(x=>x.Split('\t')).ToArray();
+        for(int i=0;i<Items.Length;i++)Items[i]=Items[i].Concat(rows[i]).Distinct().ToArray();
+        Matches=rows[5].Select(t=>{
+            var v=t.Split(' ');
+            return new[]{Array.IndexOf(Items[1],v[0]+" "+v[2]),Array.IndexOf(Items[2],v[1])};
+        }).ToArray();
+    }
     internal readonly int[] Index=new int[5];
     internal readonly bool[] Locked=new bool[5];
     readonly Random random=new Random();
@@ -224,19 +235,30 @@ internal sealed class Generator {
         return value;
     }
     internal void Roll() {
-        for(int i=0;i<Items.Length;i++) if(!Locked[i]) Index[i]=(Index[i]+random.Next(1,Items[i].Length))%Items[i].Length;
+        // Prefer a real expression. If a manually pinned part has no matching
+        // alternative in the catalog, keep that part and vary its counterpart.
+        var choices=Matches.Where(v=>(v[0]==Index[1])==Locked[1] &&
+                                     (v[1]==Index[2])==Locked[2]).ToArray();
+        if(choices.Length>0){
+            var chosen=choices[random.Next(choices.Length)];
+            Index[1]=chosen[0];Index[2]=chosen[1];
+        }
+        for(int i=0;i<Items.Length;i++){
+            if(Locked[i] || (choices.Length>0 && (i==1||i==2)))continue;
+            Index[i]=(Index[i]+random.Next(1,Items[i].Length))%Items[i].Length;
+        }
     }
 }
 
 // An action defines which side of the face each hand belongs on.
 // Keep the editable hand and outline separate, including for (づ ... )づ.
 internal sealed class Pose {
-    internal readonly string Name;
+    internal readonly string Name,Group;
     internal readonly string[] Parts,Expressions,Blush;
     internal readonly bool LeftIn,RightIn;
 
     internal Pose(string[] row){
-        Name=row[0];LeftIn=row[1]=="L";RightIn=row[1]=="R";
+        Name=row[0];Group=row[5];LeftIn=row[1]=="L";RightIn=row[1]=="R";
         Parts=row[2].Split('|');
         Expressions=row[3].Split('|');
         Blush=row[4].Replace(',', ' ').Split('|');
@@ -274,28 +296,52 @@ internal sealed class CustomGenerator {
         new[]{"","ﾉ","〜","ノ","╯","ᕤ","ᕗ","／","⊃","づ","っ","o","ง","ฅ","╮","┌","ლ"},
         new[]{"","✧","♪","♡","☆","✿","ﾟ｡","⋆","～","★","୧","˚₊","✧˚","Zzz","︵ ┻━┻","⊃━☆","✧˖°"}
     };
+    static CustomGenerator(){
+        var options=Options.Select(row=>row.ToList()).ToArray();
+        foreach(var pose in Presets){
+            for(int i=0;i<11;i++)options[i].Add(pose.Parts[i]);
+            foreach(var expr in pose.Expressions){
+                var v=expr.Split(' ');
+                for(int i=0;i<3;i++)options[i+4].Add(v[i]);
+            }
+            foreach(var cheeks in pose.Blush){
+                var v=cheeks.Split(' ');
+                options[3].Add(v[0]);options[7].Add(v[1]);
+            }
+        }
+        for(int i=0;i<Generator.Items.Length;i++){
+            foreach(string item in Generator.Items[i]){
+                var values=new string[11];
+                SetPart(values,i,item);
+                for(int k=0;k<11;k++)if(values[k]!=null)options[k].Add(values[k]);
+            }
+        }
+        for(int i=0;i<11;i++)Options[i]=options[i].Distinct().ToArray();
+    }
     internal readonly string[] Value=new string[11];
     internal readonly bool[] Locked=new bool[11];
     readonly Random random=new Random();
     internal CustomGenerator(){Reset();}
     internal void Reset(){LoadPreset(0);}
+    static readonly int[] Positions={2,4,5,1,0};
+    static void SetPart(string[] values,int i,string item){
+        int pos=Positions[i];
+        string[] pair=item.Split(' ');
+        values[pos]=pair[0];
+        if(i!=2)values[10-pos]=pair[1];
+        if(i==0){
+            values[2]=pair[0].Substring(0,1);values[3]=pair[0].Substring(1);
+            values[7]=pair[1].Substring(0,pair[1].Length-1);values[8]=pair[1].Substring(pair[1].Length-1);
+        }
+    }
     internal void Import(Generator simple) {
         LeftIn=RightIn=false;ActionIndex=-1;
-        Array.Clear(Locked,0,Locked.Length);
-        int[] positions={2,4,5,1,0};
-        Value[3]=Value[7]="";
-        for(int i=0;i<positions.Length;i++){
-            int pos=positions[i];
-            string[] pair=Generator.Items[i][simple.Index[i]].Split(' ');
-            Value[pos]=pair[0];
-            if(i!=2)Value[10-pos]=pair[1];
+        for(int i=0;i<Positions.Length;i++){
+            int pos=Positions[i];
+            SetPart(Value,i,Generator.Items[i][simple.Index[i]]);
             Locked[pos]=Locked[10-pos]=simple.Locked[i];
-            if(i==0 && pair[0].Length>1 && pair[1].Length>1){
-                Value[2]=pair[0].Substring(0,1);Value[3]=pair[0].Substring(1);
-                Value[7]=pair[1].Substring(0,pair[1].Length-1);Value[8]=pair[1].Substring(pair[1].Length-1);
-                Locked[3]=Locked[7]=simple.Locked[0];
-            }
         }
+        Locked[3]=Locked[7]=simple.Locked[0]&&(Value[3].Length>0||Value[7].Length>0);
     }
     static readonly int[] Features={4,5,6},Cheeks={3,7};
     // Prefer a compatible opposite eye/cheek if just one of the pair is pinned.

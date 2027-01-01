@@ -83,13 +83,19 @@ if len(sys.argv)>2:
 def quote(s):
     return 'L' + json.dumps(s,ensure_ascii=False).replace('?',r'\?')
 
+from generator import derive
+recipes,components=derive(rows,read)
+if len(sys.argv)>2:
+    for filename,lines in [('recipes.tsv',recipes),('parts.tsv',components)]:
+        (src/filename).write_text(''.join(line+'\n' for line in lines),encoding='utf-8',newline='\n')
+
 def write_poses(f):
     # Keep the same gestures as the desktop editor. Validate every possible
     # combination before emitting the components used by the native IME.
     all_text = set()
     poses = []
-    for i,line in enumerate(read('poses.tsv')):
-        name,inside,parts,expressions,blush=line.split('\t')
+    for i,line in enumerate(recipes):
+        name,inside,parts,expressions,blush,group=line.split('\t')
         v=parts.split('|')
         assert len(v)==11 and inside in ('L','R','-')
         left=v[0]+(v[2]+v[1] if inside=='L' else v[1]+v[2])
@@ -111,24 +117,34 @@ def write_poses(f):
             ','.join('{'+','.join(quote(item) for item in pair.split(','))+'}' for pair in cheeks)+'};',file=f)
         poses.append('{%s,%s,%s,faces%d,%d,blush%d,%d},'%
             (quote(name),quote(left),quote(right),i,len(faces),i,len(cheeks)))
-    assert len(poses)>=10 and '@svji' in codes('随机') and 'suiji' in codes('随机')
+    assert 10<=len(poses)<=64 and '@svji' in codes('随机') and 'suiji' in codes('随机')
     print('static const Gesture actions[]={',*poses,'};',sep='\n',file=f)
     # Bind a theme to pose names, never to the order of rows in the editor.
     families = {
-        '开心 高兴 开心死了 欢呼 兴奋': '欢呼 开心转圈 撒花 跳舞',
+        '开心 高兴 开心死了 欢呼 兴奋': '欢呼 开心转圈 撒花 跳舞 举手比耶 拍拍手',
         '抱抱 拥抱 想抱抱 安慰 贴贴': '抱抱 小熊抱抱 送心',
-        '猫猫 猫咪 小猫 猫': '猫猫打招呼 猫猫撒娇',
-        '撒娇 可爱 卖萌': '猫猫撒娇 捧脸 送心 小兔挥手',
-        '华丽 魔法 闪亮': '魔法棒 星光魔法 星星眼 撒花',
-        '动物 小动物': '小狗贴贴 猫猫打招呼 小熊抱抱 小兔挥手',
+        '猫猫 猫咪 小猫 猫': '猫猫打招呼 猫猫撒娇 猫爪比心',
+        '撒娇 可爱 卖萌': '猫猫撒娇 捧脸 送心 小兔挥手 蝴蝶结 兔兔举手 伸懒腰',
+        '华丽 魔法 闪亮': '魔法棒 星光魔法 星星眼 撒花 小天使 送星星',
+        '动物 小动物': '小狗贴贴 猫猫打招呼 小熊抱抱 小兔挥手 小狗举爪 兔兔举手 小熊挥爪',
         '难过 委屈 哭哭 不开心': '委屈落泪 哭哭求抱',
         '生气 愤怒': '掀桌 生气跺脚',
-        '跳舞 摇摆 蹦迪': '跳舞 摇摆 开心转圈',
+        '跳舞 摇摆 蹦迪': '跳舞 摇摆 开心转圈 蹦迪',
+        '困了 睡觉 晚安 瞌睡': '打瞌睡 做美梦',
+        '吃喝 吃饭 美食': '吃蛋糕 喝茶 吃拉面',
+        '学习 工作 写作业': '写作业 记笔记 敲键盘',
+        '加油 鼓励': '举起双拳 元气加油 拍拍手',
+        '唱歌 音乐': '唱歌 蹦迪',
+        '飞奔 奔跑': '飞奔',
+        '害羞 挠头': '害羞挠头',
+        '惊讶 吃惊': '大吃一惊',
+        '困惑 疑惑': '摊手 满脸问号',
         '道具': '魔法棒 写作业 递花 干杯 吹泡泡',
-        '喜欢 比心 爱心 表白': '送心 递花 捧脸',
+        '喜欢 比心 爱心 表白': '送心 递花 捧脸 贴贴爱心 猫爪比心',
         '挥手 打招呼 你好': '打招呼 小兔挥手 猫猫打招呼',
     }
-    names=[line.split('\t')[0] for line in read('poses.tsv')]
+    names=[line.split('\t')[0] for line in recipes]
+    assert len(set(names))==len(names)
     theme_codes={}
     for words,actions in families.items():
         mask=sum(1<<names.index(action) for action in actions.split())
@@ -138,7 +154,7 @@ def write_poses(f):
                     assert theme_codes.setdefault(code,mask)==mask
     print('static const Theme themes[]={',file=f)
     for code,mask in sorted(theme_codes.items()):
-        print('{"%s",%du},'%(code,mask),file=f)
+        print('{"%s",%dULL},'%(code,mask),file=f)
     print('};',file=f)
     print('Actions:',len(poses),'distinct generated expressions:',len(all_text))
 

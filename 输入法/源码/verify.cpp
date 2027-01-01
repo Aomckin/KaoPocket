@@ -80,7 +80,7 @@ int main(int argc,char** argv){
         q.back();CHECK(!q.generated);
         q.state=123456;
         q.type('i');
-        int examples=0;
+        unsigned long long reached=0;
         for(int n=0;n<1500;n++){
             CHECK(q.generated&&q.count==10&&q.selected==0);
             wchar_t saved[10][64];
@@ -89,9 +89,8 @@ int main(int argc,char** argv){
                 CHECK(wcslen(item.text)>4&&wcslen(item.text)<64);
                 for(int j=0;j<i;j++)CHECK(wcscmp(saved[j],item.text)&&wcscmp(q.at(j).label,item.label));
                 wcscpy(saved[i],item.text);
-                if(!wcscmp(item.text,L"(づ｡◕‿‿◕｡)づ"))examples|=1;
-                if(!wcscmp(item.text,L"♡〜(´▽`〜)"))examples|=2;
-                if(!wcscmp(item.text,L"ヽ(*≧ω≦)ﾉ"))examples|=4;
+                for(unsigned a=0;a<_countof(actions);a++)
+                    if(item.label==actions[a].label)reached|=1ULL<<a;
             }
             q.page(1);CHECK(q.first()==5);q.page(-1);CHECK(q.first()==0);
             for(int i=0;i<10;i++)CHECK(!wcscmp(saved[i],q.at(i).text));
@@ -101,7 +100,11 @@ int main(int argc,char** argv){
             for(int i=0;i<10;i++)changed|=wcscmp(saved[i],q.at(i).text)!=0;
             CHECK(changed);
         }
-        CHECK(examples==7);
+        for(unsigned a=0;a<_countof(actions);a++)CHECK(reached&(1ULL<<a));
+        type(f?"svjiwjan":"suijiwanan");CHECK(q.generated&&q.theme>>32&&q.count==10);
+        type("suijixuexi");CHECK(q.generated&&q.theme>>32&&q.count==10);
+        type("suijifeiben");CHECK(q.generated&&q.theme>>32&&q.count==10);
+        for(int i=0;i<10;i++)CHECK(!wcscmp(q.at(i).label,L"飞奔"));
         type(f?"svjibcbc":"suijibaobao");CHECK(q.generated&&q.theme&&q.count==10);
         type(f?"svjikdxb":"suijikaixin");CHECK(q.generated&&q.theme&&q.count==10);
         type(f?"svjimcmc":"suijimaomao");CHECK(q.generated&&q.theme&&q.count==10);

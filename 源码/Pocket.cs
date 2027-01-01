@@ -209,13 +209,13 @@ internal sealed class Pocket : Form {
         var presets=new ContextMenuStrip();
         presets.Items.Add("从简单档载入",null,delegate{custom.Import(gen);SyncCustom();Info("已载入简单档的表情和锁定状态");});
         presets.Items.Add(new ToolStripSeparator());
-        var menus=new[]{"日常动作","小动物","道具与装饰"}.Select(s=>new ToolStripMenuItem(s)).ToArray();
-        presets.Items.AddRange(menus);
+        var menus=CustomGenerator.Presets.Select(p=>p.Group).Distinct()
+            .ToDictionary(name=>name,name=>new ToolStripMenuItem(name));
+        foreach(var menuItem in menus.Values)presets.Items.Add(menuItem);
         for(int index=0;index<CustomGenerator.Presets.Length;index++){
             int n=index;
             var values=CustomGenerator.Presets[index];
-            int group=new[]{5,6,11,12,13}.Contains(n)?1:new[]{3,4,8,10,14,15,16,17,18,23}.Contains(n)?2:0;
-            menus[group].DropDownItems.Add(values.Name+"     "+values.Sample,null,delegate{
+            menus[values.Group].DropDownItems.Add(values.Name+"     "+values.Sample,null,delegate{
                 custom.LoadPreset(n);SyncCustom();
             });
         }
@@ -372,7 +372,7 @@ internal sealed class Pocket : Form {
     void SyncCustom(){
         syncing=true;
         pairMode.Text=scene<0?"双人互动 ▾":Scenes[scene]+" ▾";
-        if(detailed)tip.Text=scene<0?"点左手、右手切换内外。在双人互动里分别编辑两张脸。":"当前编辑"+(custom==leftFace?"左边":"右边")+"。只换表情会保留动作，重置会还原两张脸。";
+        if(detailed)tip.Text=scene<0?"共 "+CustomGenerator.Presets.Length+" 种动作。点左手、右手切换内外，或在双人互动里分别编辑。":"当前编辑"+(custom==leftFace?"左边":"右边")+"。只换表情会保留动作，重置会还原两张脸。";
         hands[0].Text=custom.LeftIn?"左手·内":"左手·外";
         hands[1].Text=custom.RightIn?"右手·内":"右手·外";
         for(int i=0;i<gestures.Length;i++){
@@ -397,7 +397,7 @@ internal sealed class Pocket : Form {
         simpleMode.BackColor=value?Color.White:Tiles.Tint;simpleMode.ForeColor=value?Tiles.Muted:Tiles.Blue;
         detailMode.BackColor=value?Tiles.Tint:Color.White;detailMode.ForeColor=value?Tiles.Blue:Tiles.Muted;
         tip.Text=value?"点左手、右手切换内外。只换表情会保留手势和装饰。":
-            "左右成对调整。锁定喜欢的部件，再随机组合其余部分。";
+            "从词库提取了 "+Generator.Matches.Length+" 组常用五官。锁定喜欢的部件，再随机生成。";
         status.Hide();SyncCustom();
     }
     string Expression(){return !detailed?gen.Build():scene<0?solo.Build():leftFace.Build()+join+rightFace.Build();}

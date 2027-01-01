@@ -20,20 +20,20 @@ struct ProcessorEx : ITfTextInputProcessor {
 static const GUID ProcessorExId={0x6e4e2102,0xf9cd,0x433d,{0xb4,0x96,0x30,0x3c,0xe0,0x3a,0x65,0x07}};
 extern "C" void __cxa_pure_virtual(){abort();}
 
-static const CLSID ClassId={0x31044246,0x3655,0x4daf,{0xa1,0xed,0x74,0x4c,0x54,0x9e,0x11,0xa6}};
-static const GUID Profile={0x2a4b8300,0xd661,0x415d,{0x95,0xaf,0x80,0xdc,0xfe,0xb3,0xd2,0x3b}};
+static const CLSID ClassId={0x3df4d940,0x0a1f,0x438b,{0xb6,0x23,0xf5,0x69,0x06,0x14,0x4e,0x8b}};
+static const GUID Profile={0x1b3c7989,0x1a9c,0x4883,{0x97,0xdb,0xb5,0x75,0xc1,0x4c,0xa8,0xaf}};
 static const GUID Immersive={0x13a016df,0x560b,0x46cd,{0x94,0x7a,0x4c,0x3a,0xf1,0xe0,0xe3,0x5d}};
 static const GUID TrayCap={0x25504fb4,0x7bab,0x4bc1,{0x9c,0x69,0xcf,0x81,0x89,0x0f,0x0e,0xf5}};
 static const wchar_t Title[]=L"颜文字口袋";
-static const wchar_t ClassPath[]=L"SOFTWARE\\Classes\\CLSID\\{31044246-3655-4DAF-A1ED-744C549E11A6}";
-static const wchar_t WindowName[]=L"KaoPocket.Candidates.31044246";
+static const wchar_t ClassPath[]=L"SOFTWARE\\Classes\\CLSID\\{3DF4D940-0A1F-438B-B623-F56906144E8B}";
+static const wchar_t WindowName[]=L"KaoPocket.Candidates.3df4d940";
 static HINSTANCE instance;
 static LONG objects;
 constexpr int pageSize=5;
 struct Entry { const wchar_t *text,*label; };
 struct Lookup { const char* code; unsigned offset,count; };
 struct Blush {const wchar_t *left,*right;};
-struct Theme {const char* code;unsigned mask;};
+struct Theme {const char* code;unsigned long long mask;};
 struct Gesture {
     const wchar_t *label,*left,*right;
     const wchar_t* const* expressions;
@@ -54,7 +54,8 @@ struct Search {
     wchar_t samples[batch][64]={};
     Entry choices[batch]={};
     wchar_t previous[2*batch][321]={};
-    unsigned state=0,theme=0;
+    unsigned state=0;
+    unsigned long long theme=0;
     int poolCount=0;
     unsigned next(unsigned bound){
         if(!state){
@@ -123,7 +124,7 @@ struct Search {
         return false;
     }
     void generate(){
-        static_assert(_countof(actions)>=batch&&_countof(actions)<=32,"Unexpected gesture count");
+        static_assert(_countof(actions)>=batch&&_countof(actions)<=64,"Unexpected gesture count");
         count=selected=0;generated=true;
         if(poolCount){
             // Random start plus a bounded walk always terminates even for tiny dictionaries.
@@ -139,7 +140,7 @@ struct Search {
             }
         }else{
             unsigned pool[_countof(actions)],size=0;
-            for(unsigned i=0;i<_countof(actions);++i)if(!theme||(theme&(1u<<i)))pool[size++]=i;
+            for(unsigned i=0;i<_countof(actions);++i)if(!theme||(theme&(1ULL<<i)))pool[size++]=i;
             for(int i=0;i<batch;i++){
                 unsigned k=i%size,pos=k+next(size-k);
                 auto id=pool[pos];pool[pos]=pool[k];pool[k]=id;
@@ -459,9 +460,9 @@ struct Service final:ProcessorEx,ITfKeyEventSink,ITfThreadMgrEventSink,Lifetime 
             wchar_t path[MAX_PATH]={};
             DWORD n=GetModuleFileNameW(instance,path,MAX_PATH);
             wchar_t* file=n&&n<MAX_PATH?wcsrchr(path,L'\\'):nullptr;
-            if(file&&file-path+22<MAX_PATH&&!_wcsicmp(file+1,sizeof(void*)==8?L"KaoTip131-64.dll":L"KaoTip131-32.dll")){
-                wcscpy(file+1,L"KaoPocket131.exe");
-                wchar_t args[]=L"KaoPocket131.exe --generator";
+            if(file&&file-path+22<MAX_PATH&&!_wcsicmp(file+1,sizeof(void*)==8?L"KaoTip132-64.dll":L"KaoTip132-32.dll")){
+                wcscpy(file+1,L"KaoPocket132.exe");
+                wchar_t args[]=L"KaoPocket132.exe --generator";
                 STARTUPINFOW si{};si.cb=sizeof(si);PROCESS_INFORMATION pi{};
                 wchar_t folder[MAX_PATH];wcscpy(folder,path);folder[file-path]=0;
                 if(CreateProcessW(path,args,nullptr,nullptr,FALSE,0,nullptr,folder,&si,&pi)){
@@ -577,7 +578,7 @@ struct Service final:ProcessorEx,ITfKeyEventSink,ITfThreadMgrEventSink,Lifetime 
         }
         int bottom=40+39*(search.count?pageSize:1);
         fill({px(6),px(bottom),px(362),px(bottom+32)},RGB(246,247,255));
-        text(L"颜文字口袋 1.3.1",14,bottom,118,32,13,dim,ui);
+        text(L"颜文字口袋 1.3.2",14,bottom,118,32,13,dim,ui);
         text(L"收藏",146,bottom,54,32,14,search.view==Search::Stars?dark:accent,ui);
         text(L"最近",218,bottom,54,32,14,search.view==Search::Recent?dark:accent,ui);
         text(L"生成器",289,bottom,68,32,14,accent,ui);

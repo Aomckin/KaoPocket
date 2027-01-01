@@ -11,7 +11,7 @@ using Microsoft.Win32;
 
 [assembly:AssemblyTitle("颜文字口袋 · KaoPocket")]
 [assembly:AssemblyProduct("颜文字口袋")]
-[assembly:AssemblyVersion("1.3.1.0")]
+[assembly:AssemblyVersion("1.3.2.0")]
 internal static class Setup {
     const string Name="颜文字口袋输入法";
     // A running application can retain the old in-process service even after
@@ -28,9 +28,12 @@ internal static class Setup {
     const string V13Cls="{400FF529-5A0B-4455-8973-3700197123D1}";
     const string V13Input="0x0804:"+V13Cls+"{735F1BBB-EEE5-45DD-A6F6-DA4C8F772171}";
     const string V13Separate="0x040f:"+V13Cls+"{AAE9DCA0-1FAD-4FA3-8142-5B0021834C09}";
-    const string Cls="{31044246-3655-4DAF-A1ED-744C549E11A6}";
-    const string InputId="0x0804:"+Cls+"{2A4B8300-D661-415D-95AF-80DCFEB3D23B}";
-    const string SeparateGuid="{D09D0C21-5EBF-4054-AF0A-A1F66F946413}";
+    const string V131Cls="{31044246-3655-4DAF-A1ED-744C549E11A6}";
+    const string V131Input="0x0804:"+V131Cls+"{2A4B8300-D661-415D-95AF-80DCFEB3D23B}";
+    const string V131Separate="0x040f:"+V131Cls+"{D09D0C21-5EBF-4054-AF0A-A1F66F946413}";
+    const string Cls="{3DF4D940-0A1F-438B-B623-F56906144E8B}";
+    const string InputId="0x0804:"+Cls+"{1B3C7989-1A9C-4883-97DB-B575C14CA8AF}";
+    const string SeparateGuid="{5D1DC477-6341-4001-9C45-C9DC3BAD474A}";
     const string SeparateId="0x040f:"+Cls+SeparateGuid;
     const string ProfileKey=@"SOFTWARE\Microsoft\CTF\TIP\"+Cls+@"\LanguageProfile\";
     const string SeparateKey=ProfileKey+@"0x0000040f\"+SeparateGuid;
@@ -86,7 +89,7 @@ internal static class Setup {
     static void UseProfile(bool separate){
         string chosen=separate?SeparateId:InputId,old=separate?InputId:SeparateId;
         bool already=Enabled(chosen);
-        var previous=new[]{old,V13Input,V13Separate,V12Input,V12Separate,PreviousInput,PreviousSeparate,LegacyInput,LegacySeparate}.Where(Enabled).ToArray();
+        var previous=new[]{old,V131Input,V131Separate,V13Input,V13Separate,V12Input,V12Separate,PreviousInput,PreviousSeparate,LegacyInput,LegacySeparate}.Where(Enabled).ToArray();
         try{
             if(!InstallLayoutOrTip(chosen,0)||!Listed(chosen))
                 throw new Exception("未能启用新版输入法。");
@@ -107,7 +110,7 @@ internal static class Setup {
     static extern bool InstallLayoutOrTip(string id, uint flags);
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
     static extern bool MoveFileEx(string name,string dest,uint flags);
-    static string FileOf(int bits) {return Path.Combine(Root,bits==0?"KaoPocket131.exe":"KaoTip131-"+bits+".dll");}
+    static string FileOf(int bits) {return Path.Combine(Root,bits==0?"KaoPocket132.exe":"KaoTip132-"+bits+".dll");}
 #if TEST
     internal static readonly string RunKey=@"Software\KaoPocket\TestRun-"+Guid.NewGuid().ToString("N");
 #else
@@ -220,7 +223,7 @@ internal static class Setup {
         bool quiet=args.Contains("--quiet"),remove=args.Contains("--remove");
         try {
             if(!Environment.Is64BitOperatingSystem)throw new Exception("此安装包适用于 64 位 Windows。");
-            bool separate=args.Contains("--separate")||(!args.Contains("--chinese")&&(Enabled(SeparateId)||Enabled(V13Separate)||Enabled(V12Separate)||Enabled(PreviousSeparate)||Enabled(LegacySeparate)));
+            bool separate=args.Contains("--separate")||(!args.Contains("--chinese")&&(Enabled(SeparateId)||Enabled(V131Separate)||Enabled(V13Separate)||Enabled(V12Separate)||Enabled(PreviousSeparate)||Enabled(LegacySeparate)));
             if(args.Contains("--machine")){Machine(remove,separate);return 0;}
             if(args.Contains("--check"))return Installed()?0:10;
             if(!args.Contains("--install")&&!remove) {
@@ -262,7 +265,7 @@ internal static class Setup {
                 string how=separate?"用左 Alt + Shift 切换到冰岛语分组的「颜文字口袋」。":
                     "用 Win + 空格选择「颜文字口袋」。";
                 MessageBox.Show(remove?"已卸载。正在使用的组件可能需要重启后清理。":
-                    how+"按 F2 收藏候选，点击候选栏的「生成器」打开面板。\n\n已打开的应用可能还在使用旧版。如果看不到蓝猫图标，请保存工作，完全退出该应用后再打开。",Name);
+                    how+"按 F2 收藏候选，点击候选栏的「生成器」打开面板。\n\n已打开的应用可能还在使用旧版。如果候选栏仍显示旧版本号，请保存工作，完全退出该应用后再打开。",Name);
             }
             return 0;
         }catch(Win32Exception e){

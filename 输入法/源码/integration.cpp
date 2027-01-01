@@ -103,7 +103,7 @@ int main(int argc,char** argv){
             for(auto p=code;*p;p++)query.type(*p-'A'+'a');
             if(!query.generated||query.count!=10)return false;
             for(auto& a:actions){
-                if(query.theme&&!(query.theme&(1u<<(&a-actions))))continue;
+                if(query.theme&&!(query.theme&(1ULL<<(&a-actions))))continue;
                 for(unsigned i=0;i<a.expressionCount;i++)for(unsigned j=0;j<a.cheekCount;j++){
                     wchar_t value[64];
                     swprintf(value,64,L"%ls%ls%ls%ls%ls",a.left,a.cheeks[j].left,a.expressions[i],a.cheeks[j].right,a.right);
@@ -112,7 +112,7 @@ int main(int argc,char** argv){
             }
             return false;
         };
-        ok=ok&&randomChoice("SUIJI",true)&&randomChoice("SUIJIKAIXIN",true)
+        ok=ok&&randomChoice("SUIJI",true)&&randomChoice("SUIJIKAIXIN",true)&&randomChoice("SUIJIXUEXI",true)
             &&(mode!=1||(randomChoice("SVJI",false)&&randomChoice("SVJIMCMC",true)));
         if(ok){
             SetWindowTextW(edit,L"");

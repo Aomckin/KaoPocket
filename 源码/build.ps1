@@ -10,7 +10,7 @@ $ico=Join-Path $work 'cat.ico'
 & "$PSScriptRoot/icon.ps1" -Folder $work
 $image=Join-Path $work 'cat.png'
 $options=@('/nologo','/optimize+','/codepage:65001','/platform:x64','/utf8output',"/win32icon:$ico","/resource:$image,cat",
- '/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/resource:catalog.gz,catalog','/resource:codes.txt,codes','/resource:poses.tsv,poses',
+ '/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/resource:catalog.gz,catalog','/resource:codes.txt,codes','/resource:recipes.tsv,poses','/resource:parts.tsv,parts',
  '/resource:categories.txt,categories','/resource:..\LICENSE-picker.txt,picker','/resource:..\LICENSE-kaomojiya.txt,kaomojiya','/resource:..\NOTICE-picker.txt,notice','/resource:..\LICENSE-kaomojikan.txt,license')
 if($Test){
     $out=Join-Path $work 'test.exe'

@@ -118,9 +118,31 @@ static class Program {
         Check(db.Get("(*ˊᵕˋ)(˘ω˘)♡").Grade!=0,"custom grade");
         Check(db.Find(0,0,"",Library.Featured).Count==4777,"featured");
         Check(db.ByText.Count>db.All.Count,"original spelling aliases");
-        var gen=new Generator();gen.Locked[1]=true;
+        var gen=new Generator();
+        var importer=new CustomGenerator();
+        var matches=Generator.Matches;
+        Check(matches.Length>400&&matches.All(x=>x[0]>=0&&x[1]>=0),"catalog triples");
+        Console.WriteLine("Parts "+String.Join("/",Generator.Items.Select(a=>a.Length))+" matches "+matches.Length);
+        Console.WriteLine("Detailed "+String.Join("/",CustomGenerator.Options.Select(a=>a.Length)));
+        for(int i=0;i<5;i++){
+            Check(Generator.Items[i].Distinct().Count()==Generator.Items[i].Length,"duplicate parts");
+            for(int n=0;n<Generator.Items[i].Length;n++){
+                gen.Index[i]=n;importer.Import(gen);
+                Check(importer.Build()==gen.Build(),"import "+gen.Build());
+                for(int k=0;k<11;k++)Check(CustomGenerator.Options[k].Contains(importer.Value[k]),"option "+k);
+            }
+            gen.Index[i]=0;
+        }
+        for(int i=0;i<500;i++){
+            gen.Roll();
+            Check(matches.Any(v=>v[0]==gen.Index[1]&&v[1]==gen.Index[2]),"observed face");
+        }
+        gen=new Generator();gen.Locked[1]=true;
         for(int i=0;i<200;i++){gen.Roll();Check(gen.Index[1]==0&&gen.Build().Contains("≧"),"locked");}
+        gen.Index[1]=Array.IndexOf(Generator.Items[1],"•̀ •́");
+        for(int i=0;i<100;i++){gen.Roll();Check(gen.Build().Contains("•̀")&&gen.Build().Contains("•́"),"accent pair");}
         var custom=new CustomGenerator();
+        Check(CustomGenerator.Presets.Length==52&&CustomGenerator.Presets.Sum(p=>p.Expressions.Length*p.Blush.Length)==9079,"updated recipes");
         var examples=new[]{"(づ｡◕‿‿◕｡)づ","♡〜(´▽`〜)","ヽ(*≧ω≦)ﾉ"};
         for(int i=0;i<CustomGenerator.Presets.Length;i++){
             custom.LoadPreset(i);
